@@ -1,0 +1,78 @@
+<UserControl x:Class="MuSync.Views.Functionalities.DiscographyBoardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignHeight="320" d:DesignWidth="760">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,6,0" Padding="10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="To check" Style="{StaticResource KickerTextStyle}" Margin="0,0,0,8" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="UncheckedItemsControl" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,1" Padding="0,6">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" d:DataContext="{d:DesignInstance }" />
+                                        <Button Style="{StaticResource RowActionButtonStyle}"
+                                                Content="Check-in discography"
+                                                Margin="0,6,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Check-in discography: {0}'}"
+                                                Click="MarkCheckedButton_Click" d:DataContext="{d:DesignInstance }" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Margin="6,0,6,0" Padding="10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Checked" Style="{StaticResource KickerTextStyle}" Margin="0,0,0,8" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="UpToDateItemsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,1" Padding="0,6">
+                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" d:DataContext="{d:DesignInstance }" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Margin="6,0,0,0" Padding="10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Updated" Style="{StaticResource KickerTextStyle}" Margin="0,0,0,8" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="UpdatedItemsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,1" Padding="0,6"
+                                        Cursor="Hand"
+                                        ToolTip="Double-click to re-check this artist against your collection now"
+                                        MouseLeftButtonDown="UpdatedRow_MouseLeftButtonDown">
+                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" d:DataContext="{d:DesignInstance }" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

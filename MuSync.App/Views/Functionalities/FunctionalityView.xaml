@@ -1,0 +1,56 @@
+<UserControl x:Class="MuSync.Views.Functionalities.FunctionalityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignHeight="480" d:DesignWidth="760">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="BoardRow" Height="0" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="LogRow" Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="FUNCTIONALITY"
+                           Style="{StaticResource KickerTextStyle}" />
+
+                <TextBlock x:Name="HeadlineTextBlock"
+                           Style="{StaticResource HeadlineTextStyle}"
+                           Margin="0,1,0,0" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <Button x:Name="CancelButton"
+                        Content="Cancel"
+                        AutomationProperties.Name="Cancel run"
+                        Style="{StaticResource ActionButtonStyle}"
+                        Margin="0,0,8,0"
+                        Visibility="Collapsed"
+                        Click="CancelButton_Click" />
+
+                <Button x:Name="RunButton"
+                        Content="Run"
+                        Style="{StaticResource ActionButtonStyle}"
+                        Click="RunButton_Click" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Style="{StaticResource RuleStyle}" Margin="0,12,0,12" />
+
+        <ContentControl Grid.Row="2" x:Name="BoardHost" Focusable="False" />
+
+        <Border Grid.Row="3" x:Name="BoardRule" Style="{StaticResource RuleStyle}" Margin="0,12,0,12" Visibility="Collapsed" />
+
+        <TextBox Grid.Row="4"
+                 x:Name="LogTextBox"
+                 Style="{StaticResource ConsoleTextBoxStyle}" />
+    </Grid>
+</UserControl>

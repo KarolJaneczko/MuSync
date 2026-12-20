@@ -1,0 +1,13 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+                    mc:Ignorable="po">
+
+    <Color x:Key="PaperColor">#FFFFFFFF</Color>
+    <Color x:Key="InkColor">#FF000000</Color>
+
+    <SolidColorBrush x:Key="PaperBrush" Color="{StaticResource PaperColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="InkBrush" Color="{StaticResource InkColor}" po:Freeze="True" />
+
+</ResourceDictionary>

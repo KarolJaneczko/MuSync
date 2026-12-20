@@ -1,0 +1,12 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="MuSync.App/MuSync.App.csproj" />
+  <Project Path="MuSync.Core/MuSync.Core.csproj" />
+  <Project Path="MuSync.Integrations.Tidal/MuSync.Integrations.Tidal.csproj" />
+  <Project Path="MuSync.Shared/MuSync.Shared.csproj" />
+  <Project Path="MuSync.Tests/MuSync.Tests.csproj" />
+</Solution>

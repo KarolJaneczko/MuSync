@@ -1,0 +1,48 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/Resources/Colors.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <FontFamily x:Key="UiFontFamily">Arial, Tahoma, Segoe UI</FontFamily>
+    <FontFamily x:Key="MastheadFontFamily">Franklin Gothic Heavy, Arial Black, Impact, Arial</FontFamily>
+    <FontFamily x:Key="HeadlineFontFamily">Franklin Gothic Demi, Arial Black, Arial</FontFamily>
+    <FontFamily x:Key="KickerFontFamily">Franklin Gothic Demi Cond, Arial Narrow, Arial</FontFamily>
+    <FontFamily x:Key="MonoFontFamily">Lucida Console, Consolas, Courier New</FontFamily>
+
+    <sys:Double x:Key="FontSizeKicker">10</sys:Double>
+    <sys:Double x:Key="FontSizeMono">12</sys:Double>
+    <sys:Double x:Key="FontSizeBody">13</sys:Double>
+    <sys:Double x:Key="FontSizeHeadline">22</sys:Double>
+    <sys:Double x:Key="FontSizeMasthead">28</sys:Double>
+
+    <Style x:Key="MastheadTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource PaperBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource MastheadFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMasthead}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="KickerTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource KickerFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeKicker}" />
+    </Style>
+
+    <Style x:Key="HeadlineTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource HeadlineFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeHeadline}" />
+    </Style>
+
+    <Style x:Key="PlaceholderTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource KickerFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+</ResourceDictionary>
