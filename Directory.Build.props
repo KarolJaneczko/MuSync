@@ -5,6 +5,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <WarningsAsErrors>$(WarningsAsErrors);nullable</WarningsAsErrors>
         <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <EnableSourceLink>false</EnableSourceLink>
     </PropertyGroup>
 
 </Project>

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,7 +14,6 @@ using MuSync.Core.Entities.Synchronizations;
 
 namespace MuSync.Core.Contexts;
 
-[SuppressMessage("ReSharper", "UnusedMember.Global")]
 public sealed class MuSyncDbContext(DbContextOptions<MuSyncDbContext> options) : DbContext(options)
 {
     public DbSet<Critical> Criticals => Set<Critical>();

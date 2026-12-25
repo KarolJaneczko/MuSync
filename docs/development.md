@@ -43,7 +43,9 @@ paper) is the application icon through `ApplicationIcon`: the exe, the dll and t
 may keep the old icon on a pinned shortcut until it is pinned again.
 
 `Directory.Build.props` holds `Nullable` and `ImplicitUsings` for every project (`TargetFramework` stays in
-each `.csproj`) and makes every nullable warning an error. `.editorconfig` sets file-scoped namespaces, `var`,
+each `.csproj`) and makes every nullable warning an error. It also turns SourceLink off: the repository uses SHA-256
+object IDs, and the SourceLink.GitHub of the 10.0.405 SDK fails the build with `SourceRoot.RevisionId ... is not a valid
+commit hash` on a 64-character hash. The cost is no source link in the `.pdb`, which a single-user app does not use. `.editorconfig` sets file-scoped namespaces, `var`,
 primary constructors and collection expressions to `warning`, which `EnforceCodeStyleInBuild` makes the build
 report. An up-to-date build compiles nothing and so reports none of it; add `--no-incremental` to see them.
 
@@ -216,7 +218,7 @@ Deliberate gaps, and what they cost:
   the session is closed before `afterward` runs.
 - The reverse: a session is a time window, so a warning or error from anywhere in the app logged during a run —
   another view's board action included — is saved under that run and its functionality.
-- `Music_Sessions` carries no functionality, as asked: a run that logged nothing, or died, is a row of timestamps that
+- `Music_Sessions` carries no functionality, by design: a run that logged nothing, or died, is a row of timestamps that
   cannot say what it was. Only `Tidal_Sessions` names the functionality, on each entry.
 - Every entry of a session goes to `Tidal_Sessions`, whatever the functionality, because every functionality is
   Tidal's today. A functionality of a second integration has to say which table is its own before it can log.
@@ -303,14 +305,14 @@ The clients are built per run by `TidalApiClientFactory`, which asks `IHttpClien
 - **Pass the exception to the logger, never repeat its `{Message}`** — `AppLoggerProvider` appends the reason (see
   **Logging**), so a template that ends in a reason reads twice or, worse, names the useless outer message. Write the
   template so that a `: reason` after it reads naturally.
-- Prefer minimal diffs over refactors nobody asked for.
+- Prefer minimal diffs over unrelated refactors.
 - **Shared helpers, so the copies cannot drift apart:** `MuSyncDbContext.CascadeOneToOne` / `CascadeManyToOne` (every
   relationship of the model, all cascading), `SessionRows` (the two writes of a session row, for `LogService` and the
   warm-up), `TidalApiQuery` (a path with an escaped id, and the `filter%5Bid%5D=` query), `TidalApiResource`'s
   `ReadString` / `ReadInt32` (every attribute, meta and link read) and `TidalAuthService.SplitScopes`. Each replaced
   copies that were identical; the EF model, the DDL, the requests to a fake Tidal, the mapped library and the session
   rows were diffed before and after and came out the same.
-- **Deliberately not unified** (looked at, rejected; do not re-propose without a new reason): a generic paging or
+- **Deliberately not unified** (looked at and rejected; reopen only with a new reason): a generic paging or
   "collection items" helper for the readers (deduplication differs on purpose, and `TryGetValue` versus
   `GetValueOrDefault` is a choice per site); a generic merge-by-`TidalId` writer (each writer's policy is a documented
   rule); an interface or base class for `ToNewRow` / `ApplyTo` or for the entities (the rules differ, a base class can
@@ -392,7 +394,7 @@ One file holds every integration's data, in two layers:
 Every table name carries a prefix and says which layer it is: integration tables name their integration (the entity is
 `<Integration><Thing>` carrying `[Table("<Integration>_<Things>")]`), general tables name their domain — `Music_` for
 what the application knows about music (`Music_Artists`, `Music_Discographies`, `Music_Histories`, `Music_Playlists`,
-`Music_PlaylistSongs`, `Music_Releases`, `Music_Songs`, and `Music_Sessions`, placed there by the owner although a
+`Music_PlaylistSongs`, `Music_Releases`, `Music_Songs`, and `Music_Sessions`, placed there by choice although a
 session is a run, not a piece of music) and `App_` for the application's own bookkeeping (`App_Criticals`,
 `App_Synchronizations`). That attribute is the only mapping
 living on an entity — keys, indexes, relationships and the enum-to-text converters stay in `OnModelCreating` — and
@@ -408,7 +410,7 @@ is on the `DbSet`s of the general entities (`MusicArtists`) and on the enums of 
 `MusicHistoryType`). Foreign key properties (`ArtistId`) keep their names because they are the column names; navigation
 properties (`Artist`) kept the plain noun by choice, and renaming them would not touch the schema. The
 `App_` entities are not renamed (`Critical`, `Synchronization`, folders `Criticals/` and `Synchronizations/` straight
-under `Entities/`): only the music segment was asked for, so the naming is lopsided on purpose, and `AppCritical` and
+under `Entities/`): only the music segment was renamed, so the naming is lopsided on purpose, and `AppCritical` and
 `AppSynchronization` would be a mechanical change. The plural is not decoration — a namespace named like a type
 (`Services.Discography`) wins over the type inside the enclosing namespace, which is what once forced a
 fully-qualified `Core.Entities.Discography`. The integration's API models are `Tidal` + `Music` + thing
@@ -461,22 +463,22 @@ is that a release liked in Tidal counts as missing until *Sync collection* has s
 **With `RemoveFromTidalCollection` on, `MuSync.db` is the only copy** of what the collection held, and of the
 `IsChecked` flags typed in by hand; with or without the flag it is the only copy of the playlist backup and its
 history; nothing backs it up. The tracked `appsettings.json` sets `MainDataDirectory` to
-`E:\Programowanie\Repozytoria\MuSync\MuSync-Cache`, inside this working tree, and `.gitignore` lists `MuSync-Cache/`, so
+`D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache`, inside this working tree, and `.gitignore` lists `MuSync-Cache/`, so
 `git clean -fdx` or deleting the repository folder erases it; a worktree or a clone elsewhere does not, and its
-tracked path still points here. Back it up before anything risky; the commands are for the owner to run. With the
+tracked path still points here. Back it up before anything risky. With the
 app closed, copy the whole folder — `MuSync.db`, its `-wal` if there is one, and the old `Tidal/` snapshot folders,
 which are an archive of the JSON-era backup that no code reads any more — into a folder that does not exist yet (a
 second copy into an existing one nests inside it and leaves the older `MuSync.db` at its root), named by date:
 
 ```powershell
-Copy-Item E:\Programowanie\Repozytoria\MuSync\MuSync-Cache -Destination E:\Dane\Backupy\MuSync-2026-10-11 -Recurse
+Copy-Item D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache -Destination E:\Dane\Backupy\MuSync-2026-10-11 -Recurse
 ```
 
 With the app open, Python's `sqlite3` backup API copies the database alone, consistently (no `sqlite3` command-line
 tool is installed):
 
 ```powershell
-python -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" E:\Programowanie\Repozytoria\MuSync\MuSync-Cache\MuSync.db E:\Dane\Backupy\MuSync-2026-10-11.db
+python -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache\MuSync.db E:\Dane\Backupy\MuSync-2026-10-11.db
 ```
 
 `MainDataDirectory` is used exactly as written: `%LOCALAPPDATA%` is not expanded, it makes a folder of that name
@@ -552,7 +554,7 @@ Deliberate gaps of the playlist backup, and what they cost:
   playlist. If every playlist fails to read, there is nothing to keep-previous on (that guard needs candidates), the
   previous `MuSync-All` is deleted and an empty one is built, with a `SongDeleted` per song. The history is true to Tidal,
   the cause is a failed read; the old pipeline rebuilt the same way. A guard that skips the rebuild when any read failed
-  is the owner's call.
+  is still an open decision.
 - **`CombinedSkipped` compares songs, not reasons**, and the rows of the latest `Combined` are the baseline of the next
   comparison, so deleting them by hand makes the next build look changed once. A song the catalogue dropped is visible
   only through these rows, and only with `CreateCombinedPlaylist` on.
@@ -565,7 +567,7 @@ Deliberate gaps of the playlist backup, and what they cost:
   in each of the four old exports it equals the tracks read for 52 of 52 playlists that carry it (the two empty ones
   omit it), so comparing it with the songs
   read, and treating a mismatch as `SongsRead = false`, is the cheap guard; it is left out because it freezes a playlist
-  if Tidal ever counts items it does not return. The owner's call.
+  if Tidal ever counts items it does not return. Still an open decision.
 - **A song is a Tidal item, nothing more**: a re-release or a second Tidal id of one recording is a separate `MusicSong`, and
   nothing matches on ISRC or title.
 - **Duplicates are paired first-with-first.** Removing the first of two identical copies is recorded as removing one
@@ -579,7 +581,7 @@ Deliberate gaps of the playlist backup, and what they cost:
   `(song {id})`) with no description or access type; when its resource arrives, the real name reads as a
   `PlaylistModified`, and so does each of the description and the access type it carries, up to three rows for a rename
   that never happened. Never seen in the real data (54 of 54 playlists had resources).
-- **The new tables reach an old file through a script the owner runs** (see below); the preflight stops the run before
+- **The new tables reach an old file through a script run by hand** (see below); the preflight stops the run before
   any request when they are missing, and proves existence, not columns.
 
 `Music_Sessions` / `Tidal_Sessions` are the log, and the one pair where the integration table has many rows per general
@@ -613,14 +615,14 @@ the API model (`TidalMusicArtist.Popularity`).
   is those two plus an `UPDATE` in between — write it as a script and run it on a copy of the `.db` first.
 - **The table names changed once; `docs/sql/rename-tables.py` moves an existing file to them.** The prefixes (see above)
   and the split of `Tidal_Histories` into `Music_Histories` and a new `Tidal_Histories` do not reach a file `EnsureCreated`
-  has already made. Until the owner runs the script, Sync playlists stops in its preflight, before any request, and names
+  has already made. Until the script has been run, Sync playlists stops in its preflight, before any request, and names
   the script; the other runs fail with a bare `no such table: Music_...` at their first query that touches a prefixed
   table (Sync collection after it has read the whole Tidal collection, followed artists and discography only when they
   have something to write there; otherwise they run on the `Tidal_` tables, which kept their names, and the script
   carries those rows over). Nothing is written by a run that fails. With the app closed:
 
   ```powershell
-  python E:\Programowanie\Repozytoria\MuSync\docs\sql\rename-tables.py E:\Programowanie\Repozytoria\MuSync\MuSync-Cache\MuSync.db
+  python D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\docs\sql\rename-tables.py D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache\MuSync.db
   ```
 
   It takes under a second on the real file. It first writes a copy of the file next to it (`MuSync.db.before-rename`;

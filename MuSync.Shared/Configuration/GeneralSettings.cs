@@ -1,9 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using MuSync.Shared.Constants;
 
 namespace MuSync.Shared.Configuration;
 
-[SuppressMessage("ReSharper", "AutoPropertyCanBeMadeGetOnly.Global")]
 public sealed class GeneralSettings : ISettings
 {
     public static string SectionName => AppConstants.AppSettings.GeneralSectionName;

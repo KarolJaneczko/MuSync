@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using MuSync.Core.Entities.Music.Releases;
 using MuSync.Core.Enums;
@@ -7,8 +6,6 @@ using MuSync.Shared.Extensions;
 
 namespace MuSync.Integrations.Tidal.Models.Music;
 
-[SuppressMessage("ReSharper", "MemberCanBePrivate.Global")]
-[SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Global")]
 public sealed class TidalMusicRelease
 {
     public string Id { get; set; } = string.Empty;

@@ -13,9 +13,6 @@ trim_trailing_whitespace = true
 end_of_line = lf
 
 [*.cs]
-resharper_property_can_be_made_init_only_global_highlighting = none
-resharper_entity_framework_model_validation_unlimited_string_length_highlighting = none
-
 csharp_style_namespace_declarations = file_scoped:warning
 csharp_style_var_for_built_in_types = true:warning
 csharp_style_var_when_type_is_apparent = true:warning

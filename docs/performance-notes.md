@@ -1,7 +1,7 @@
 # Performance notes
 
-Findings from an adversarial audit of the codebase (6 reviewers proposing, 3 skeptics per proposal).
-Recorded so the same ground is not re-surveyed every session.
+Findings from a performance review of the codebase: what was applied, what was rejected and why, and what is
+still open.
 
 Items that mention the exporter (`TidalExportWriter`, `ToSafeFileName`, `ToSingleLine`, `SongEntry`, the exported
 `_warnings`, `File.Create` and the export files) describe code that was removed when the playlist backup moved into
@@ -37,11 +37,11 @@ the database. They stay as the record of what was measured; the code they name i
   `ToSingleLine` calls), and `SongEntry.Key` is computed at construction instead of allocating a fresh
   string on each of its four reads per song.
 
-## Rejected, with the reason (do not re-propose)
+## Rejected, with the reason
 
 - **Parallelising the whole fetch.** The idea is sound only for a latency-bound run, and this one is not: it is
   ~170 sequential round trips, but 57% of a *Sync playlists* run is the retry handler waiting out `429`s (see the
-  next entry). Three reviewers independently found further blockers, and they are in the *auth* layer:
+  next entry). There are further blockers, and they are in the *auth* layer:
   - `TidalAuthService.InvalidateAccessToken()` invalidates *whatever token is current*, not the one that
     failed. With N requests sharing a token, one expiry yields N simultaneous 401s: the first refreshes,
     the rest then mark the *fresh* token expired. Each request retries a 401 only once, so the second one
@@ -79,8 +79,8 @@ the database. They stay as the record of what was measured; the code they name i
 
 ## Still open
 
-Proposed, never adversarially judged (the verification pass ran out of budget), and not applied because
-each changes behaviour or structure enough to want a real review first:
+Ideas not evaluated in depth, and not applied because each changes behaviour or structure enough to want a real
+review first:
 
 - **Parse responses straight off the content stream** instead of `ReadAsStringAsync` in
   `TidalApiClient.SendAsync`. The largest remaining win under the serialization lens (~9 MB of JSON per

@@ -1,10 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using MuSync.Core.Entities.Music.Playlists;
 
 namespace MuSync.Integrations.Tidal.Models.Music;
 
-[SuppressMessage("ReSharper", "MemberCanBePrivate.Global")]
-[SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Global")]
 public sealed class TidalMusicPlaylist
 {
     public string Id { get; set; } = string.Empty;

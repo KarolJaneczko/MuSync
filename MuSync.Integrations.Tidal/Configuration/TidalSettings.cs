@@ -1,11 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using MuSync.Shared.Configuration;
 using MuSync.Shared.Constants;
 
 namespace MuSync.Integrations.Tidal.Configuration;
 
-[SuppressMessage("ReSharper", "AutoPropertyCanBeMadeGetOnly.Global")]
-[SuppressMessage("ReSharper", "MemberCanBePrivate.Global")]
 public sealed class TidalSettings : ISettings
 {
     public static string SectionName => $"{AppConstants.AppSettings.IntegrationsSectionName}:Tidal";

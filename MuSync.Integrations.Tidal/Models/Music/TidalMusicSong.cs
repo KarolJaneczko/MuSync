@@ -1,11 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using MuSync.Core.Entities.Music.Songs;
 using MuSync.Integrations.Tidal.Constants;
 
 namespace MuSync.Integrations.Tidal.Models.Music;
 
-[SuppressMessage("ReSharper", "MemberCanBePrivate.Global")]
-[SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Global")]
 public sealed class TidalMusicSong
 {
     public int Position { get; set; }

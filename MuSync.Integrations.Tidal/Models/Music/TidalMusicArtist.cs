@@ -1,11 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using MuSync.Core.Entities.Music.Artists;
 using MuSync.Integrations.Tidal.Models.Api;
 
 namespace MuSync.Integrations.Tidal.Models.Music;
 
-[SuppressMessage("ReSharper", "MemberCanBePrivate.Global")]
-[SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Global")]
 public sealed class TidalMusicArtist
 {
     public string Id { get; set; } = string.Empty;
