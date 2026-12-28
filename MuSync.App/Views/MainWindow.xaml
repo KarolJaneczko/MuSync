@@ -110,7 +110,7 @@
                 Style="{StaticResource CardBorderStyle}">
             <Grid>
                 <TextBlock x:Name="PlaceholderTextBlock"
-                           Text="Pick an option on the left to get started."
+                           Text="Pick an option on the left, enjoy."
                            Style="{StaticResource PlaceholderTextStyle}" />
 
                 <ContentControl x:Name="FunctionalityHost" Visibility="Collapsed" Focusable="False" />

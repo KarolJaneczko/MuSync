@@ -27,9 +27,11 @@ public partial class FunctionalityView : IFunctionalityView
         InitializeComponent();
 
         HeadlineTextBlock.Text = functionality.Name;
+        OptionsItemsControl.ItemsSource = functionality.Options;
 
         _runner = new FunctionalityRunner(functionality.Name, RunButton, LogTextBox, logger, logService, appLoggerProvider);
         _runner.RunningChanged += running => CancelButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        _runner.RunningChanged += running => OptionsItemsControl.IsEnabled = !running;
 
         if (functionality is not IDiscographyFunctionality discography)
         {

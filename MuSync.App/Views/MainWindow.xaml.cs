@@ -38,7 +38,7 @@ public partial class MainWindow
 
         foreach (var group in functionalities.GroupBy(functionality => functionality.Group))
         {
-            var ordered = group.OrderBy(functionality => functionality.Name).ToList();
+            var ordered = group.OrderBy(functionality => functionality.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
             var views = ordered
                 .Select(functionality => Register(new FunctionalityView(

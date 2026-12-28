@@ -47,9 +47,9 @@ lists them next to the usable scopes in `security`, but they must not be request
 `collection.write` ("Write access to a user's My Collection") is `THIRD_PARTY` in the official spec, and the `POST`
 and `DELETE` on the albums collection name it. Without it a write answers
 `403 {"code":"UNAUTHORIZED","detail":"Required mutation scope is missing"}` — seen on a `POST` under `collection.read`
-alone and again on the first `DELETE` of `RemoveFromTidalCollection` (the token held `playlists.read`,
+alone and again on the first `DELETE` of the collection removal (the token held `playlists.read`,
 `playlists.write`, `collection.read`, `user.read`, `entitlements.read`, `search.read`). The scope has to be in
-`Integrations:Tidal:Scopes` *and* enabled for the app at developer.tidal.com; Sync collection now checks the
+`Integrations:Tidal:Scopes` *and* enabled for the app at developer.tidal.com; the Collection sync checks the
 granted scope before it reads anything and stops with a message when it is missing.
 
 ## Endpoints MuSync calls
@@ -82,7 +82,8 @@ Write payloads (camelCase, `JsonDefaults.ApiWrite`):
 Folders are a separate resource (`UserCollectionFolders`); creating a playlist never touches them, so a
 playlist is created outside any folder by default.
 
-The combined playlist is built before the previous one is deleted, so two playlists named `MuSync-All` exist
+The playlist writes belong to the combined playlist, which no sync builds at the moment.
+It is built before the previous one is deleted, so two playlists named `MuSync-All` exist
 for the length of a run, and after a failed or cancelled run until the next successful one deletes both. The spec
 says nothing against it; it has not been tried against the live API.
 
@@ -170,7 +171,7 @@ account (584 saved releases):
   `SINGLE` 368, `EP` 29 here; the mirror lists those three and no `COMPILATION`. There is no `version`.
 
 The discography check no longer pages this endpoint: what counts as saved is read from `Tidal_Releases`, since
-`RemoveFromTidalCollection` leaves nothing here to compare with.
+a run with *Remove collection from Tidal* on leaves nothing here to compare with.
 
 Removing is `DELETE` on the same path with the body above. By the official spec the body's `data` holds 1 to 50
 `{id, type: "albums"}` (the app sends 20), an `Idempotency-Key` header is optional, success is `200` with a
