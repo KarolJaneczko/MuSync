@@ -32,16 +32,15 @@ public sealed class TidalDiscographyWriter(
         if (untracked.Count > 0)
         {
             await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Discographies: started tracking {Count} newly followed artists", untracked.Count);
+            logger.LogInformation("Started tracking {Count} newly followed artists", untracked.Count);
         }
 
-        var checkedArtists = await database.TidalDiscographies
-            .Where(entry => entry.IsChecked)
+        var artists = await database.TidalDiscographies
             .Select(entry => new { entry.Id, entry.TidalArtist.TidalId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. checkedArtists.Select(entry => (entry.TidalId, entry.Id))];
+        return [.. artists.Select(entry => (entry.TidalId, entry.Id))];
     }
 
     public async Task<HashSet<string>> GetCollectionReleaseIdsAsync(CancellationToken cancellationToken)

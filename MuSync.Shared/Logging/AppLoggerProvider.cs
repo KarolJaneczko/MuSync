@@ -2,14 +2,18 @@ using Microsoft.Extensions.Logging;
 
 namespace MuSync.Shared.Logging;
 
-public sealed class AppLoggerProvider : ILoggerProvider
+public sealed class AppLoggerProvider : ILoggerProvider, ISupportExternalScope
 {
     private const LogLevel StoredLogLevel = LogLevel.Warning;
+
+    private IExternalScopeProvider? _scopes;
 
     public event Action<string>? MessageLogged;
     public event Action<LogEntry>? EntryLogged;
 
     public ILogger CreateLogger(string categoryName) => new AppLogger(this, categoryName);
+
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopes = scopeProvider;
 
     public void Dispose()
     {
@@ -19,7 +23,7 @@ public sealed class AppLoggerProvider : ILoggerProvider
 
     private void Write(LogLevel logLevel, string category, string message, Exception? exception)
     {
-        message = WithReason(message, exception);
+        message = WithPrefix(WithReason(message, exception));
 
         MessageLogged?.Invoke(message);
 
@@ -38,6 +42,13 @@ public sealed class AppLoggerProvider : ILoggerProvider
         return string.IsNullOrWhiteSpace(reason) || message.Contains(reason, StringComparison.Ordinal)
             ? message
             : $"{message}: {reason}";
+    }
+
+    private string WithPrefix(string message)
+    {
+        _scopes?.ForEachScope((scope, _) => message = scope is string prefix ? $"[{prefix}] {message}" : message, 0);
+
+        return message;
     }
 
     private sealed class AppLogger(AppLoggerProvider provider, string category) : ILogger

@@ -3,9 +3,7 @@ using Microsoft.Extensions.Options;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Configuration;
-using MuSync.Integrations.Tidal.Constants;
 using MuSync.Integrations.Tidal.Services.Auth;
-using MuSync.Shared.Functionalities;
 
 namespace MuSync.Integrations.Tidal.Services.Playlists;
 
@@ -14,12 +12,9 @@ public sealed class TidalPlaylistsSyncService(
     IOptions<SyncPlaylistsSettings> syncPlaylistsSettings,
     TidalApiClientFactory clientFactory,
     TidalAuthService auth,
-    ILoggerFactory loggerFactory) : IFunctionality
+    ILoggerFactory loggerFactory)
 {
     private readonly ILogger _logger = loggerFactory.CreateLogger<TidalPlaylistsSyncService>();
-
-    public string Group => FunctionalityGroups.Syncing;
-    public string Name => "Sync playlists";
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -58,16 +53,6 @@ public sealed class TidalPlaylistsSyncService(
             .ConfigureAwait(false);
 
         var synchronizationId = await writer.WriteAsync(library, cancellationToken).ConfigureAwait(false);
-
-        if (syncPlaylists.CreateCombinedPlaylist)
-        {
-            var result = await new TidalCombinedPlaylistWriter(client, loggerFactory.CreateLogger<TidalCombinedPlaylistWriter>())
-                .RebuildAsync(TidalConstants.GeneratedPlaylists.CombinedName, library, cancellationToken)
-                .ConfigureAwait(false);
-
-            // The token is not passed on: this records what the rebuild has already done on Tidal.
-            await writer.WriteCombinedAsync(synchronizationId, result, CancellationToken.None).ConfigureAwait(false);
-        }
 
         _logger.LogInformation("Done. Synchronization {SynchronizationId} saved", synchronizationId);
     }

@@ -144,7 +144,7 @@ public sealed class TidalPlaylistsWriter(
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         logger.LogInformation(
-            "Playlists: {ListedCount} listed, {AddedCount} new, {ModifiedCount} modified, {DeletedCount} deleted; songs: {SongsAdded} added, {SongsRemoved} removed (synchronization {SynchronizationId})",
+            "{ListedCount} listed, {AddedCount} new, {ModifiedCount} modified, {DeletedCount} deleted; songs: {SongsAdded} added, {SongsRemoved} removed (synchronization {SynchronizationId})",
             library.Playlists.Count,
             added,
             modified,
@@ -229,7 +229,7 @@ public sealed class TidalPlaylistsWriter(
     /// that Tidal refused as a whole (<see cref="TidalCombinedPlaylistResult.BuiltPlaylistId"/> null) records nothing.
     /// </summary>
     /// <remarks>
-    /// Called with <see cref="CancellationToken.None"/> by the sync service: it records what already happened on Tidal.
+    /// Meant to be called with <see cref="CancellationToken.None"/>: it records what already happened on Tidal.
     /// </remarks>
     public async Task WriteCombinedAsync(
         int synchronizationId,

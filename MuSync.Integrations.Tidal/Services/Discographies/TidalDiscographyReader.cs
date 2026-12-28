@@ -25,7 +25,7 @@ public sealed class TidalDiscographyReader(
         var candidateTidalIds = toCheck.Select(candidate => candidate.TidalId).ToHashSet(StringComparer.Ordinal);
         var releaseIdsByArtist = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        logger.LogInformation("Fetching releases for {ArtistCount} checked artists...", toCheck.Count);
+        logger.LogInformation("Fetching releases for {ArtistCount} artists...", toCheck.Count);
 
         const string path = $"{TidalConstants.ApiPaths.CollectionArtists}?include=items,items.albums";
 
@@ -54,7 +54,7 @@ public sealed class TidalDiscographyReader(
         if (missing.Count > 0)
         {
             logger.LogWarning(
-                "Discography: {Count} checked artists were not found in the followed-artists collection (unfollowed?): {Ids}",
+                "{Count} artists were not found in the followed-artists collection (unfollowed?): {Ids}",
                 missing.Count,
                 string.Join(", ", missing.Select(candidate => candidate.TidalId)));
         }
@@ -73,7 +73,7 @@ public sealed class TidalDiscographyReader(
             .ToList();
 
         logger.LogInformation(
-            "Discography: {CheckedCount} artists checked, {UpdatedCount} with new material",
+            "{CheckedCount} artists checked, {UpdatedCount} with new material",
             results.Count,
             results.Count(result => result.HasNewMaterial));
 
@@ -143,7 +143,7 @@ public sealed class TidalDiscographyReader(
     {
         if (collectionReleaseIds.Count == 0)
         {
-            logger.LogWarning("Discography: the database holds no saved releases, so every release counts as missing - run Sync collection first");
+            logger.LogWarning("The database holds no saved releases, so every release counts as missing - run the Collection sync first");
         }
     }
 }

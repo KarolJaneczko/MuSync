@@ -13,5 +13,5 @@ Todo:
 * Aplikacyjne logi powinny też mieć w klasach przedrostek "App\[...]", np. zamiast Critical na AppCritical
 * Dodaj możliwość grupowania playlist po "gatunku" - tworzenie łączonej jednej playlisty z kilku mniejszych
 * Dodawanie na playlistach powinno losować kolejność dodawanych utworów jako flaga przy uruchamianiu synchronizacji
-* 
+* Appsettings: "Sync_Playlists" -> "IgnoredPlaylists", chcemy potem obsłużyć to jako encja w pliku .db, modyfikowanie ignorowanych fraz nazw playlist z poziomu aplikacji. Może jakaś ogólna tabela typu App_Configurations albo App_Dictionaries (dla list wartości po kluczu głównym do App_Configurations) 
 

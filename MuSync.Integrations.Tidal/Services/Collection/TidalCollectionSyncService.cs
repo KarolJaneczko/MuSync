@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Configuration;
@@ -13,15 +12,13 @@ public sealed class TidalCollectionSyncService(
     TidalApiClientFactory clientFactory,
     TidalAuthService auth,
     DatabaseService databaseService,
-    IOptions<SyncCollectionSettings> syncCollectionSettings,
-    ILoggerFactory loggerFactory) : IFunctionality
+    ILoggerFactory loggerFactory)
 {
-    public string Group => FunctionalityGroups.Syncing;
-    public string Name => "Sync collection";
+    public FunctionalityOption RemoveFromTidal { get; } = new("Remove collection from Tidal") { IsSelected = false };
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        var removeFromTidal = syncCollectionSettings.Value.RemoveFromTidalCollection;
+        var removeFromTidal = RemoveFromTidal.IsSelected;
 
         if (removeFromTidal)
         {
@@ -53,7 +50,7 @@ public sealed class TidalCollectionSyncService(
         if (!auth.HasScope(TidalConstants.Scopes.CollectionWrite))
         {
             throw new InvalidOperationException(
-                $"RemoveFromTidalCollection needs the '{TidalConstants.Scopes.CollectionWrite}' scope, and the Tidal token does not have it. " +
+                $"\"{RemoveFromTidal.Name}\" needs the '{TidalConstants.Scopes.CollectionWrite}' scope, and the Tidal token does not have it. " +
                 $"Add it to \"{TidalSettings.SectionName}:Scopes\", enable it for the app at developer.tidal.com, and run again - the app signs in once more to ask for it.");
         }
     }

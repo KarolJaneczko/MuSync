@@ -30,6 +30,6 @@ public sealed class TidalCollectionRemovalWriter(
             }, cancellationToken).ConfigureAwait(false);
         }
 
-        logger.LogInformation("Collection: removed {RemovedCount} releases from the Tidal collection", releases.Count);
+        logger.LogInformation("Removed {RemovedCount} releases from the Tidal collection", releases.Count);
     }
 }

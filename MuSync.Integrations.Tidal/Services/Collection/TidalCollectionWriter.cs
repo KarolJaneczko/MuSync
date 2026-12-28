@@ -42,7 +42,7 @@ public sealed class TidalCollectionWriter(
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         logger.LogInformation(
-            "Collection: {ReleaseCount} releases in the database, {AddedCount} new, {OverwrittenCount} overwritten",
+            "{ReleaseCount} releases in the database, {AddedCount} new, {OverwrittenCount} overwritten",
             await database.TidalReleases.CountAsync(cancellationToken).ConfigureAwait(false),
             added.Count,
             overwritten);

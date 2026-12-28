@@ -44,9 +44,7 @@ public partial class App
         AppDomain.CurrentDomain.UnhandledException += (_, args) => OnUnhandledException(host, args);
 
         host.Services.GetRequiredService<MainWindow>().Show();
-
-        var databaseService = host.Services.GetRequiredService<DatabaseService>();
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Task.Run(databaseService.WarmUpAsync));
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Task.Run(DatabaseService.WarmUpAsync));
         return;
 
 

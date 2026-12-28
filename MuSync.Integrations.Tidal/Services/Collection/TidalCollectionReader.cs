@@ -39,7 +39,7 @@ public sealed class TidalCollectionReader(
         if (withoutDetails > 0)
         {
             logger.LogWarning(
-                "Collection: Tidal returned no details for {Count} releases - they are skipped and stay in the collection",
+                "Tidal returned no details for {Count} releases - they are skipped and stay in the collection",
                 withoutDetails);
         }
 
