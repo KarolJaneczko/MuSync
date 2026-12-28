@@ -9,7 +9,7 @@ public sealed class TidalArtistsWriter(
     DatabaseService databaseService,
     ILogger logger)
 {
-    public async Task WriteAsync(
+    public async Task<string> WriteAsync(
         IReadOnlyCollection<TidalMusicArtist> followed,
         bool readWholeCollection,
         CancellationToken cancellationToken)
@@ -50,10 +50,8 @@ public sealed class TidalArtistsWriter(
 
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "Followed artists: {ArtistCount} in the database, {AddedCount} new, {RemovedCount} unfollowed",
-            await database.TidalArtists.CountAsync(cancellationToken).ConfigureAwait(false),
-            newlyFollowed.Count,
-            readWholeCollection ? notReported.Count : 0);
+        var total = await database.TidalArtists.CountAsync(cancellationToken).ConfigureAwait(false);
+
+        return $"{total} artists in the database, {newlyFollowed.Count} new, {(readWholeCollection ? notReported.Count : 0)} unfollowed";
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using MuSync.Integrations.Tidal.Services.Artists;
+using MuSync.Integrations.Tidal.Services.Auth;
 using MuSync.Integrations.Tidal.Services.Collection;
 using MuSync.Integrations.Tidal.Services.Discographies;
 using MuSync.Integrations.Tidal.Services.Playlists;
@@ -8,10 +9,11 @@ using MuSync.Shared.Functionalities;
 namespace MuSync.Integrations.Tidal.Services.Syncing;
 
 public sealed class TidalSyncService(
-    TidalPlaylistsSyncService playlists,
     TidalArtistsSyncService artists,
     TidalCollectionSyncService collection,
+    TidalPlaylistsSyncService playlists,
     TidalDiscographySyncService discography,
+    TidalAuthService auth,
     ILogger<TidalSyncService> logger) : IFunctionality
 {
     public string Group => FunctionalityGroups.Syncing;
@@ -20,10 +22,9 @@ public sealed class TidalSyncService(
     // Discography goes last: it reads what the artists and collection syncs have just saved.
     public IReadOnlyList<FunctionalityOption> Options { get; } =
     [
-        new("Playlists", playlists.RunAsync),
         new("Artists", artists.RunAsync),
         new("Collection", collection.RunAsync),
-        collection.RemoveFromTidal,
+        new("Playlists", playlists.RunAsync),
         new("Discography", discography.RunAsync) { IsSelected = false },
     ];
 
@@ -35,7 +36,12 @@ public sealed class TidalSyncService(
 
             try
             {
-                await option.RunAsync(cancellationToken).ConfigureAwait(false);
+                // Signed in here and not on the first request: the handler's sign-in runs under HttpClient.Timeout (60 s), this one
+                // waits up to the 5 minutes of the browser sign-in. The token is not used, every request gets its own.
+                await auth.AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+
+                var summary = await option.RunAsync(cancellationToken).ConfigureAwait(false);
+                logger.LogInformation("{Summary}", summary);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {

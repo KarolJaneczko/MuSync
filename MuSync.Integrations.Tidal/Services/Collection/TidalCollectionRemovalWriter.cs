@@ -1,13 +1,10 @@
-using Microsoft.Extensions.Logging;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Constants;
 using MuSync.Integrations.Tidal.Models.Music;
 
 namespace MuSync.Integrations.Tidal.Services.Collection;
 
-public sealed class TidalCollectionRemovalWriter(
-    TidalApiClient client,
-    ILogger logger)
+public sealed class TidalCollectionRemovalWriter(TidalApiClient client)
 {
     public async Task RemoveAsync(
         IReadOnlyCollection<TidalMusicRelease> releases,
@@ -18,8 +15,6 @@ public sealed class TidalCollectionRemovalWriter(
             return;
         }
 
-        logger.LogInformation("Removing {ReleaseCount} releases from the Tidal collection...", releases.Count);
-
         foreach (var chunk in releases.Chunk(TidalConstants.Limits.CollectionRemovalChunkSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -29,7 +24,5 @@ public sealed class TidalCollectionRemovalWriter(
                 data = chunk.Select(release => new { id = release.Id, type = TidalConstants.ResourceTypes.Albums }).ToList(),
             }, cancellationToken).ConfigureAwait(false);
         }
-
-        logger.LogInformation("Removed {RemovedCount} releases from the Tidal collection", releases.Count);
     }
 }

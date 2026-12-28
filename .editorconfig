@@ -28,6 +28,7 @@ resharper_braces_for_for = required
 resharper_braces_for_foreach = required
 resharper_braces_for_ifelse = required
 resharper_braces_for_while = required
+resharper_entity_framework_model_validation_unlimited_string_length_highlighting = none
 resharper_indent_raw_literal_string = do_not_change
 resharper_local_function_body = expression_body
 resharper_method_or_operator_body = expression_body

@@ -9,14 +9,14 @@ public sealed class TidalArtistsSyncService(
     DatabaseService databaseService,
     ILoggerFactory loggerFactory)
 {
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
         var (followed, readWholeCollection) =
-            await new TidalArtistsReader(clientFactory.Create(), loggerFactory.CreateLogger<TidalArtistsReader>())
+            await new TidalArtistsReader(clientFactory.Create())
                 .ReadAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-        await new TidalArtistsWriter(databaseService, loggerFactory.CreateLogger<TidalArtistsWriter>())
+        return await new TidalArtistsWriter(databaseService, loggerFactory.CreateLogger<TidalArtistsWriter>())
             .WriteAsync(followed, readWholeCollection, cancellationToken)
             .ConfigureAwait(false);
     }

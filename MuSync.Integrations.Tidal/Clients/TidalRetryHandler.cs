@@ -42,7 +42,8 @@ public sealed class TidalRetryHandler(ILogger<TidalRetryHandler> logger) : Deleg
 
             var delay = response.Headers.RetryAfter?.Delta ?? Backoff(attempt);
 
-            logger.LogWarning(
+            logger.Log(
+                response.StatusCode is HttpStatusCode.TooManyRequests ? LogLevel.Debug : LogLevel.Warning,
                 "Tidal has returned {StatusCode} (path: '{Path}') - retrying in {Delay:0.#} s (attempt {Attempt}/{MaxAttempts})",
                 (int)response.StatusCode,
                 request.RequestUri?.AbsolutePath,

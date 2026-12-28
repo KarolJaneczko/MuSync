@@ -16,7 +16,7 @@ public sealed class TidalDiscographySyncService(
     public string Group => FunctionalityGroups.Syncing;
     public string Name => "Sync discography";
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
         var writer = CreateWriter();
 
@@ -31,7 +31,11 @@ public sealed class TidalDiscographySyncService(
             .ConfigureAwait(false);
 
         await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
+
+        return $"{results.Count} artists checked, {results.Count(result => result.HasNewMaterial)} with new material";
     }
+
+    Task IFunctionality.RunAsync(CancellationToken cancellationToken) => RunAsync(cancellationToken);
 
     public Task<DiscographyBoard> GetBoardAsync(CancellationToken cancellationToken) =>
         CreateWriter().GetBoardAsync(cancellationToken);
@@ -75,7 +79,7 @@ public sealed class TidalDiscographySyncService(
             .ConfigureAwait(false);
     }
 
-    private TidalDiscographyWriter CreateWriter() => new(databaseService, loggerFactory.CreateLogger<TidalDiscographyWriter>());
+    private TidalDiscographyWriter CreateWriter() => new(databaseService);
 
     private async Task<TidalDiscographyReader> CreateReaderAsync(TidalDiscographyWriter writer, CancellationToken cancellationToken) => new(
         clientFactory.Create(),

@@ -11,8 +11,7 @@ namespace MuSync.Integrations.Tidal.Services.Playlists;
 public sealed class TidalLibraryReader(
     TidalApiClient client,
     ILogger logger,
-    IReadOnlySet<string> ignoredPlaylists,
-    bool diagnosticMode)
+    IReadOnlySet<string> ignoredPlaylists)
 {
     private readonly Dictionary<string, TrackDetails> _trackDetailsCache = new(StringComparer.Ordinal);
 
@@ -20,23 +19,14 @@ public sealed class TidalLibraryReader(
     {
         var library = new TidalLibrary();
 
-        logger.LogInformation("Fetching playlists...");
-
         var playlists = await FetchPlaylistsAsync(library.IgnoredPlaylistIds, cancellationToken).ConfigureAwait(false);
 
-        var index = 0;
         foreach (var playlist in playlists)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            logger.LogInformation("[{Index}/{PlaylistCount}] {PlaylistName}", ++index, playlists.Count, playlist.Name);
 
-            var (songs, songsRead) = await FetchPlaylistSongsAsync(playlist.Id, cancellationToken)
+            var (songs, songsRead) = await FetchPlaylistSongsAsync(playlist, cancellationToken)
                 .ConfigureAwait(false);
-
-            if (diagnosticMode)
-            {
-                LogUnplayableSongs(playlist, songs);
-            }
 
             library.Playlists.Add(new TidalMusicPlaylistWithSongs(playlist, songs, songsRead));
         }
@@ -64,7 +54,6 @@ public sealed class TidalLibraryReader(
 
                 if (ignoredPlaylists.Contains(playlist.Name))
                 {
-                    logger.LogInformation("Skipping the ignored playlist {PlaylistName}", playlist.Name);
                     ignoredPlaylistIds.Add(playlist.Id);
                     continue;
                 }
@@ -77,11 +66,11 @@ public sealed class TidalLibraryReader(
     }
 
     private async Task<(TidalMusicSong[] Songs, bool Read)> FetchPlaylistSongsAsync(
-        string playlistId,
+        TidalMusicPlaylist playlist,
         CancellationToken cancellationToken)
     {
         var tracks = new List<TidalMusicSong>();
-        var path = $"{TidalApiQuery.Path(TidalConstants.ApiPaths.PlaylistItemsFormat, playlistId)}?include=items";
+        var path = $"{TidalApiQuery.Path(TidalConstants.ApiPaths.PlaylistItemsFormat, playlist.Id)}?include=items";
 
         try
         {
@@ -97,13 +86,13 @@ public sealed class TidalLibraryReader(
                     }
 
                     var resource = included.GetValueOrDefault(identifier.SelfKey);
-                    tracks.Add(MapTrack(tracks.Count + 1, identifier, resource));
+                    tracks.Add(MapTrack(identifier, resource));
                 }
             }
         }
         catch (TidalApiException ex)
         {
-            var warning = $"Cannot read the tracks of playlist {playlistId}: {ex.Message}";
+            var warning = $"Cannot read the tracks of playlist \"{playlist.Name}\": {ex.Message}";
 
             logger.LogWarning("{Warning}", warning);
 
@@ -171,30 +160,6 @@ public sealed class TidalLibraryReader(
         }
     }
 
-    private void LogUnplayableSongs(TidalMusicPlaylist playlist, TidalMusicSong[] tracks)
-    {
-        var unplayable = tracks.Where(track => track.IsUnplayable).ToList();
-
-        if (unplayable.Count > 0)
-        {
-            logger.LogInformation(
-                "[diagnostics] {PlaylistName}: {UnplayableCount} of {TrackCount} items look unplayable",
-                playlist.Name,
-                unplayable.Count,
-                tracks.Length);
-        }
-
-        foreach (var track in unplayable)
-        {
-            logger.LogInformation(
-                "[diagnostics]   #{Position} {Type}/{TrackId} \"{Title}\" - the playlist response carried no metadata for it",
-                track.Position,
-                track.Type,
-                track.Id,
-                track.Title ?? "(no title)");
-        }
-    }
-
     private static TidalMusicPlaylist MapPlaylist(string id, TidalApiResource? resource, DateTimeOffset? addedAt)
     {
         return new TidalMusicPlaylist
@@ -214,11 +179,10 @@ public sealed class TidalLibraryReader(
         };
     }
 
-    private static TidalMusicSong MapTrack(int position, TidalApiResource identifier, TidalApiResource? resource)
+    private static TidalMusicSong MapTrack(TidalApiResource identifier, TidalApiResource? resource)
     {
         return new TidalMusicSong
         {
-            Position = position,
             Id = identifier.Id,
             Type = identifier.Type,
             Title = resource?.GetString("title"),

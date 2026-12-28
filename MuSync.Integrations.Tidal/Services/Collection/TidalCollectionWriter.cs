@@ -1,17 +1,13 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Models.Music;
 
 namespace MuSync.Integrations.Tidal.Services.Collection;
 
-public sealed class TidalCollectionWriter(
-    DatabaseService databaseService,
-    ILogger logger)
+public sealed class TidalCollectionWriter(DatabaseService databaseService)
 {
-    public async Task WriteAsync(
+    public async Task<string> WriteAsync(
         IReadOnlyCollection<TidalMusicRelease> releases,
-        bool overwriteStored,
         CancellationToken cancellationToken)
     {
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -30,7 +26,7 @@ public sealed class TidalCollectionWriter(
             {
                 added.Add(release);
             }
-            else if (overwriteStored)
+            else
             {
                 release.ApplyTo(row);
                 overwritten++;
@@ -41,10 +37,8 @@ public sealed class TidalCollectionWriter(
 
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "{ReleaseCount} releases in the database, {AddedCount} new, {OverwrittenCount} overwritten",
-            await database.TidalReleases.CountAsync(cancellationToken).ConfigureAwait(false),
-            added.Count,
-            overwritten);
+        var total = await database.TidalReleases.CountAsync(cancellationToken).ConfigureAwait(false);
+
+        return $"{total} releases in the database, {added.Count} new, {overwritten} overwritten";
     }
 }

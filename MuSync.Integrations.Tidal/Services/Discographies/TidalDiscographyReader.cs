@@ -25,8 +25,6 @@ public sealed class TidalDiscographyReader(
         var candidateTidalIds = toCheck.Select(candidate => candidate.TidalId).ToHashSet(StringComparer.Ordinal);
         var releaseIdsByArtist = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        logger.LogInformation("Fetching releases for {ArtistCount} artists...", toCheck.Count);
-
         const string path = $"{TidalConstants.ApiPaths.CollectionArtists}?include=items,items.albums";
 
         await foreach (var page in client.GetAllPagesAsync(path, cancellationToken).ConfigureAwait(false))
@@ -71,11 +69,6 @@ public sealed class TidalDiscographyReader(
                 return (candidate.TidalDiscographyId, HasNewMaterial: hasNewMaterial);
             })
             .ToList();
-
-        logger.LogInformation(
-            "{CheckedCount} artists checked, {UpdatedCount} with new material",
-            results.Count,
-            results.Count(result => result.HasNewMaterial));
 
         return results;
     }

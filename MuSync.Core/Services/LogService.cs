@@ -77,8 +77,6 @@ public sealed class LogService : IDisposable
                 _failureReported = false;
             }
 
-            _logger.LogInformation("Session {SessionId} - warnings and errors are saved to the database", sessionId);
-
             return active;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

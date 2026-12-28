@@ -54,8 +54,11 @@ public sealed class TidalPlaylistsWriter(
 
     #region Backup
 
-    /// <returns>The id of the synchronization row, saved with everything the run changed in one transaction.</returns>
-    public async Task<int> WriteAsync(TidalLibrary library, CancellationToken cancellationToken)
+    /// <returns>
+    /// The id of the synchronization row, saved with everything the run changed in one transaction, and the summary for the
+    /// log: the counts, then each playlist whose songs changed with the ones it lost and gained.
+    /// </returns>
+    public async Task<(int SynchronizationId, string Summary)> WriteAsync(TidalLibrary library, CancellationToken cancellationToken)
     {
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
 
@@ -84,12 +87,13 @@ public sealed class TidalPlaylistsWriter(
         var modified = 0;
         var songsAdded = 0;
         var songsRemoved = 0;
+        var differences = new List<string>();
 
         foreach (var entry in library.Playlists)
         {
             var incoming = entry.Playlist;
             var headerChanged = false;
-            List<MusicPlaylistSong> stored = [];
+            List<MusicPlaylistSong>? stored = null;
 
             if (!playlists.TryGetValue(incoming.Id, out var row))
             {
@@ -118,7 +122,7 @@ public sealed class TidalPlaylistsWriter(
                 }
             }
 
-            var reordered = false;
+            var contentChanged = false;
 
             if (entry.SongsRead)
             {
@@ -126,34 +130,51 @@ public sealed class TidalPlaylistsWriter(
                     database,
                     synchronization,
                     row.Playlist,
-                    stored,
+                    stored ?? [],
                     [.. entry.Songs.Select(song => (songs.ByKey[(song.Type, song.Id)], song.AddedAt?.UtcDateTime))],
                     songs,
                     detectOrder: true);
 
-                reordered = changes.Reordered;
-                songsAdded += changes.Added;
-                songsRemoved += changes.Removed;
+                contentChanged = changes.Reordered || (stored is not null && changes.Added.Count + changes.Removed.Count > 0);
+                songsAdded += changes.Added.Count;
+                songsRemoved += changes.Removed.Count;
+                differences.AddRange(DescribeSongs(row.Playlist.Name, stored?.Count, entry.Songs.Length, changes));
             }
 
-            modified += headerChanged || reordered ? 1 : 0;
+            modified += headerChanged || contentChanged ? 1 : 0;
         }
 
         var deleted = MarkDeleted(database, synchronization, library, playlists);
+        differences.AddRange(deleted.Select(row => $"  {row.Playlist.Name}: deleted"));
 
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "{ListedCount} listed, {AddedCount} new, {ModifiedCount} modified, {DeletedCount} deleted; songs: {SongsAdded} added, {SongsRemoved} removed (synchronization {SynchronizationId})",
-            library.Playlists.Count,
-            added,
-            modified,
-            deleted,
-            songsAdded,
-            songsRemoved,
-            synchronization.Id);
+        var counts = $"{library.Playlists.Count} listed, {added} new, {modified} modified, {deleted.Count} deleted; "
+                     + $"songs: {songsAdded} added, {songsRemoved} removed (synchronization {synchronization.Id})";
 
-        return synchronization.Id;
+        return (synchronization.Id, string.Join(Environment.NewLine, [counts, .. differences]));
+    }
+
+    private static List<string> DescribeSongs(string playlist, int? before, int after, ContentChanges changes)
+    {
+        if (before is null)
+        {
+            return [$"  {playlist}: new, {after} songs"];
+        }
+
+        if (changes.Added.Count + changes.Removed.Count == 0)
+        {
+            return [];
+        }
+
+        return
+        [
+            $"  {playlist}: {before} -> {after} songs",
+            .. changes.Removed.Select(song => $"    - {Describe(song)}"),
+            .. changes.Added.Select(song => $"    + {Describe(song)}"),
+        ];
+
+        static string Describe(MusicSong song) => song.Artists.Length > 0 ? $"{song.Artists} - {song.Title}" : song.Title;
     }
 
     private static int RecordChanges(
@@ -189,7 +210,7 @@ public sealed class TidalPlaylistsWriter(
         }
     }
 
-    private int MarkDeleted(
+    private List<TidalPlaylist> MarkDeleted(
         MuSyncDbContext database,
         Synchronization synchronization,
         TidalLibrary library,
@@ -203,7 +224,7 @@ public sealed class TidalPlaylistsWriter(
             logger.LogWarning(
                 "Tidal returned no playlists but {StoredCount} are stored - none was marked deleted",
                 live.Count);
-            return 0;
+            return [];
         }
 
         var gone = live
@@ -216,7 +237,7 @@ public sealed class TidalPlaylistsWriter(
             Record(database, synchronization, row.Playlist, MusicHistoryType.PlaylistDeleted);
         }
 
-        return gone.Count;
+        return gone;
     }
 
     #endregion Backup
@@ -251,10 +272,11 @@ public sealed class TidalPlaylistsWriter(
             .ConfigureAwait(false);
 
         var songs = await LoadSongsAsync(database, cancellationToken).ConfigureAwait(false);
+        var tidalPlaylists = database.TidalPlaylists;
 
         var playlist = await database.MusicPlaylists
             .Where(row => row.Name == TidalConstants.GeneratedPlaylists.CombinedName
-                          && !database.TidalPlaylists.Any(tidal => tidal.PlaylistId == row.Id))
+                          && !tidalPlaylists.Any(tidal => tidal.PlaylistId == row.Id))
             .OrderBy(row => row.Id)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -294,7 +316,7 @@ public sealed class TidalPlaylistsWriter(
         var skippedChanged = !(await GetLastSkippedSongIdsAsync(database, playlist, created, cancellationToken).ConfigureAwait(false))
             .SetEquals(skipped.Select(item => item.Song.SongId));
 
-        if (!created && changes.Added + changes.Removed == 0 && !skippedChanged)
+        if (!created && changes.Added.Count + changes.Removed.Count == 0 && !skippedChanged)
         {
             // Positions of the kept items are refreshed silently; EF writes nothing when none moved.
             await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -322,8 +344,8 @@ public sealed class TidalPlaylistsWriter(
 
         logger.LogInformation(
             "Combined playlist: {AddedCount} added, {RemovedCount} removed, {SkippedCount} refused",
-            changes.Added,
-            changes.Removed,
+            changes.Added.Count,
+            changes.Removed.Count,
             skipped.Count);
     }
 
@@ -416,7 +438,7 @@ public sealed class TidalPlaylistsWriter(
         var taken = new bool[stored.Count];
         var pairs = new List<int>();
         var incomingKeys = new List<SongKey>(incoming.Count);
-        var added = 0;
+        var added = new List<MusicSong>();
 
         for (var index = 0; index < incoming.Count; index++)
         {
@@ -442,10 +464,10 @@ public sealed class TidalPlaylistsWriter(
                 AddedAt = addedAt,
             });
             Record(database, synchronization, playlist, MusicHistoryType.SongAdded, song.Song);
-            added++;
+            added.Add(song.Song);
         }
 
-        var removed = 0;
+        var removed = new List<MusicSong>();
 
         for (var index = 0; index < stored.Count; index++)
         {
@@ -454,14 +476,10 @@ public sealed class TidalPlaylistsWriter(
                 continue;
             }
 
+            var song = songs.ByKey[storedKeys[index]].Song;
             database.MusicPlaylistSongs.Remove(stored[index]);
-            Record(
-                database,
-                synchronization,
-                playlist,
-                MusicHistoryType.SongDeleted,
-                songs.ByKey[storedKeys[index]].Song);
-            removed++;
+            Record(database, synchronization, playlist, MusicHistoryType.SongDeleted, song);
+            removed.Add(song);
         }
 
         // Inserts and removals alone turn the old sequence into the new one exactly when the longest common
@@ -550,7 +568,7 @@ public sealed class TidalPlaylistsWriter(
 
     private sealed record SongIndex(Dictionary<SongKey, TidalSong> ByKey, Dictionary<int, SongKey> KeyBySongId);
 
-    private sealed record ContentChanges(int Added, int Removed, bool Reordered);
+    private sealed record ContentChanges(List<MusicSong> Added, List<MusicSong> Removed, bool Reordered);
 
     #endregion Shared
 }

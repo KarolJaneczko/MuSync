@@ -4,7 +4,6 @@ using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Configuration;
 using MuSync.Integrations.Tidal.Constants;
 using MuSync.Integrations.Tidal.Services.Auth;
-using MuSync.Shared.Functionalities;
 
 namespace MuSync.Integrations.Tidal.Services.Collection;
 
@@ -14,16 +13,9 @@ public sealed class TidalCollectionSyncService(
     DatabaseService databaseService,
     ILoggerFactory loggerFactory)
 {
-    public FunctionalityOption RemoveFromTidal { get; } = new("Remove collection from Tidal") { IsSelected = false };
-
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
-        var removeFromTidal = RemoveFromTidal.IsSelected;
-
-        if (removeFromTidal)
-        {
-            await RequireCollectionWriteAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await RequireCollectionWriteAsync(cancellationToken).ConfigureAwait(false);
 
         var client = clientFactory.Create();
 
@@ -31,16 +23,16 @@ public sealed class TidalCollectionSyncService(
             .ReadAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        await new TidalCollectionWriter(databaseService, loggerFactory.CreateLogger<TidalCollectionWriter>())
-            .WriteAsync(releases, overwriteStored: removeFromTidal, cancellationToken)
+        var summary = await new TidalCollectionWriter(databaseService)
+            .WriteAsync(releases, cancellationToken)
             .ConfigureAwait(false);
 
-        if (removeFromTidal)
-        {
-            await new TidalCollectionRemovalWriter(client, loggerFactory.CreateLogger<TidalCollectionRemovalWriter>())
-                .RemoveAsync(releases, cancellationToken)
-                .ConfigureAwait(false);
-        }
+        // Only after the save, which throws when it fails: nothing leaves Tidal before the database has it.
+        await new TidalCollectionRemovalWriter(client)
+            .RemoveAsync(releases, cancellationToken)
+            .ConfigureAwait(false);
+
+        return $"{summary}, {releases.Count} removed from Tidal";
     }
 
     private async Task RequireCollectionWriteAsync(CancellationToken cancellationToken)
@@ -50,7 +42,7 @@ public sealed class TidalCollectionSyncService(
         if (!auth.HasScope(TidalConstants.Scopes.CollectionWrite))
         {
             throw new InvalidOperationException(
-                $"\"{RemoveFromTidal.Name}\" needs the '{TidalConstants.Scopes.CollectionWrite}' scope, and the Tidal token does not have it. " +
+                $"Removing the saved collection from Tidal needs the '{TidalConstants.Scopes.CollectionWrite}' scope, and the Tidal token does not have it. " +
                 $"Add it to \"{TidalSettings.SectionName}:Scopes\", enable it for the app at developer.tidal.com, and run again - the app signs in once more to ask for it.");
         }
     }

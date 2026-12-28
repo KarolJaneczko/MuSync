@@ -1,27 +1,25 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using MuSync.Core.Entities.Music.Discographies;
 using MuSync.Core.Services;
 using MuSync.Shared.Functionalities;
 
 namespace MuSync.Integrations.Tidal.Services.Discographies;
 
-public sealed class TidalDiscographyWriter(
-    DatabaseService databaseService,
-    ILogger logger)
+public sealed class TidalDiscographyWriter(DatabaseService databaseService)
 {
     public async Task<List<(string TidalId, int TidalDiscographyId)>> EnsureTrackedAsync(CancellationToken cancellationToken)
     {
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
+        var discographies = database.TidalDiscographies;
 
         var untracked = await database.TidalArtists
-            .Where(artist => !database.TidalDiscographies.Any(entry => entry.TidalArtistId == artist.Id))
+            .Where(artist => !discographies.Any(entry => entry.TidalArtistId == artist.Id))
             .OrderBy(artist => artist.Id)
             .Select(artist => new { artist.Id, artist.ArtistId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        database.TidalDiscographies.AddRange(untracked.Select(artist => new TidalDiscography
+        discographies.AddRange(untracked.Select(artist => new TidalDiscography
         {
             Discography = new MusicDiscography { ArtistId = artist.ArtistId },
             TidalArtistId = artist.Id,
@@ -32,10 +30,9 @@ public sealed class TidalDiscographyWriter(
         if (untracked.Count > 0)
         {
             await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Started tracking {Count} newly followed artists", untracked.Count);
         }
 
-        var artists = await database.TidalDiscographies
+        var artists = await discographies
             .Select(entry => new { entry.Id, entry.TidalArtist.TidalId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

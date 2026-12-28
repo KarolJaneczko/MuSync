@@ -1,9 +1,10 @@
 namespace MuSync.Shared.Functionalities;
 
-public sealed class FunctionalityOption(string name, Func<CancellationToken, Task>? runAsync = null)
+public sealed class FunctionalityOption(string name, Func<CancellationToken, Task<string>> runAsync)
 {
     public string Name => name;
     public bool IsSelected { get; set; } = true;
 
-    public Task RunAsync(CancellationToken cancellationToken) => runAsync?.Invoke(cancellationToken) ?? Task.CompletedTask;
+    /// <returns>What the run changed, as the one message it logs.</returns>
+    public Task<string> RunAsync(CancellationToken cancellationToken) => runAsync(cancellationToken);
 }

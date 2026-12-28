@@ -6,12 +6,12 @@ namespace MuSync.Core.Entities.Music.Sessions;
 [Table("Tidal_Sessions")]
 public sealed class TidalSession
 {
-    public int Id { get; set; }
-    public int SessionId { get; set; }
-    public MusicSession Session { get; set; } = null!;
-    public string Functionality { get; set; } = string.Empty;
-    public LogLevel Level { get; set; }
-    public DateTime LoggedAt { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public string? Exception { get; set; }
+    public int Id { get; init; }
+    public int SessionId { get; init; }
+    public MusicSession Session { get; init; } = null!;
+    public string Functionality { get; init; } = string.Empty;
+    public LogLevel Level { get; init; }
+    public DateTime LoggedAt { get; init; }
+    public string Message { get; init; } = string.Empty;
+    public string? Exception { get; init; }
 }

@@ -36,7 +36,7 @@ Known results:
 | `THIRD_PARTY` | `GET /tracks`, `GET /playlists/{id}/relationships/items`, `POST`/`DELETE` on playlists and their items, `usageRules` |
 | `INTERNAL` | the whole **media resource replacement** feature — both `replaceMedia=` and the `replacement` relationship |
 | `THIRD_PARTY` | `GET /userCollectionArtists/me/relationships/items` — the followed artists |
-| `THIRD_PARTY` | `GET`, `POST`, `DELETE` on `/userCollectionAlbums/me/relationships/items` — the saved albums, singles and EPs (`GET` measured; `POST` and `DELETE` from the spec, the one `DELETE` tried was refused with a `403`, see below) |
+| `THIRD_PARTY` | `GET`, `POST`, `DELETE` on `/userCollectionAlbums/me/relationships/items` — the saved albums, singles and EPs (`GET` measured, `DELETE` in use, see below, `POST` from the spec) |
 | `INTERNAL` | `credits`, `genres`, `lyrics`, `trackStatistics`, `suggestedTracks`, `metadataStatus` |
 | `INTERNAL` | `/artists/{id}/relationships/following` and `/followers`, so a follow is readable through the user's own collection and never through the artist |
 
@@ -171,14 +171,15 @@ account (584 saved releases):
   `SINGLE` 368, `EP` 29 here; the mirror lists those three and no `COMPILATION`. There is no `version`.
 
 The discography check no longer pages this endpoint: what counts as saved is read from `Tidal_Releases`, since
-a run with *Remove collection from Tidal* on leaves nothing here to compare with.
+the Collection sync leaves nothing here to compare with.
 
 Removing is `DELETE` on the same path with the body above. By the official spec the body's `data` holds 1 to 50
 `{id, type: "albums"}` (the app sends 20), an `Idempotency-Key` header is optional, success is `200` with a
 `Mutation_Response_Document` (`links`, free-form `meta` — no `skipped` list, unlike the add operations), and
-failures are `400`, `404`, `409` or `422`. **No `DELETE` has succeeded against the live API yet.** The one tried
-(2026-10-02, 20:11) was refused with `403` for want of `collection.write`: the route answered, and nothing is known
-yet about the body, the success status or what Tidal does with an id that is no longer in the collection.
+failures are `400`, `404`, `409` or `422`. The first one tried (2026-10-02, 20:11) was refused with `403` for want of
+`collection.write`. With that scope it evidently works: the log holds no failed removal since then, and reading the
+collection drew its last `429` on 2026-11-25, although the database held over 2300 releases by that day. The success
+status and what Tidal does with an id that is no longer in the collection were not looked at.
 
 ## Track attributes worth knowing
 
