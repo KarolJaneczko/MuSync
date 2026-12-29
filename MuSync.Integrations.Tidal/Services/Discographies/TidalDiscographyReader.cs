@@ -34,12 +34,16 @@ public sealed class TidalDiscographyReader(
             foreach (var identifier in page.Data.Where(identifier =>
                          identifier.Type == TidalConstants.ResourceTypes.Artists && candidateTidalIds.Contains(identifier.Id)))
             {
-                var resource = included.GetValueOrDefault(identifier.SelfKey);
+                if (!included.TryGetValue(identifier.SelfKey, out var resource))
+                {
+                    continue;
+                }
+
                 var releaseIds = releaseIdsByArtist[identifier.Id] = [];
 
-                releaseIds.AddRange(resource?.RelatedIdentifiers("albums").Select(related => related.Id) ?? []);
+                releaseIds.AddRange(resource.RelatedIdentifiers("albums").Select(related => related.Id));
 
-                var next = resource?.Relationships.GetValueOrDefault("albums")?.Links?.Next;
+                var next = resource.Relationships.GetValueOrDefault("albums")?.Links?.Next;
 
                 await foreach (var releasePage in client.GetAllPagesAsync(next, cancellationToken).ConfigureAwait(false))
                 {
@@ -52,7 +56,7 @@ public sealed class TidalDiscographyReader(
         if (missing.Count > 0)
         {
             logger.LogWarning(
-                "{Count} artists were not found in the followed-artists collection (unfollowed?): {Artists}",
+                "{Count} artists were not compared, Tidal returned nothing about them (unfollowed?): {Artists}",
                 missing.Count,
                 string.Join(", ", missing.Select(candidate => candidate.Artist)));
         }

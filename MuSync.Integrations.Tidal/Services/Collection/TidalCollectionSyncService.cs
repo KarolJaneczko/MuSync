@@ -28,9 +28,17 @@ public sealed class TidalCollectionSyncService(
             .ConfigureAwait(false);
 
         // Only after the save, which throws when it fails: nothing leaves Tidal before the database has it.
-        await new TidalCollectionRemovalWriter(client)
-            .RemoveAsync(releases, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await new TidalCollectionRemovalWriter(client)
+                .RemoveAsync(releases, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            loggerFactory.CreateLogger<TidalCollectionSyncService>().LogInformation("{Summary}", summary);
+            throw;
+        }
 
         return $"{summary}, {releases.Count} removed from Tidal";
     }

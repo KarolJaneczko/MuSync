@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -89,6 +90,22 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
         Assert.Equal(saved ? ["GET", "DELETE"] : ["GET"], tidal.Requests.Select(Prefix));
     }
 
+    [Theory]
+    [InlineData("Collection", "DELETE /v2/userCollectionAlbums/me/relationships/items", "[Collection] 1 releases in the database, 1 new")]
+    [InlineData("Playlists", "POST /v2/playlists", "[Playlists] 1 listed, 1 new")]
+    public async Task What_Was_Saved_Is_Logged_Even_When_The_Step_After_It_Fails(string sync, string refused, string summary)
+    {
+        var tidal = new FakeTidal { Refused = refused };
+        tidal.Answers["/v2/userCollectionPlaylists/me/relationships/items"] = Document("playlists", "name", "Rock");
+        await using var services = CreateServices(out var log, tidal);
+
+        await SelectOnly(services, sync).RunAsync(Token);
+
+        Assert.Equal(2, log.Count);
+        Assert.StartsWith(summary, log[0]);
+        Assert.StartsWith($"[{sync}] Error", log[1]);
+    }
+
     [Fact]
     public async Task Every_Playlist_Sync_Rebuilds_The_Combined_Playlist_And_Reports_Its_Size_Difference_And_Refused_Songs()
     {
@@ -165,7 +182,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
         var tidal = new FakeTidal();
         tidal.Answers["/v2/userCollectionArtists/me/relationships/items"] = JsonSerializer.Serialize(new
         {
-            data = released.Keys.Select(artist => new { id = artist, type = "artists" }),
+            data = released.Keys.Append("Bare").Select(artist => new { id = artist, type = "artists" }),
             included = released.Select(artist => new
             {
                 id = artist.Key,
@@ -205,7 +222,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
                 Discography = new MusicDiscography { Artist = artist.Artist },
                 IsChecked = true,
             });
-            context.TidalArtists.AddRange(Artist("Added"), Artist("Complete"), Artist("Unfollowed"));
+            context.TidalArtists.AddRange(Artist("Added"), Artist("Complete"), Artist("Bare"), Artist("Unfollowed"));
             context.TidalReleases.Add(new TidalRelease { Release = new MusicRelease(), TidalId = "Complete 1" });
             await context.SaveChangesAsync(Token);
         }
@@ -217,14 +234,14 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
             var rows = await context.TidalDiscographies.Include(row => row.TidalArtist).OrderBy(row => row.TidalArtist.TidalId).ToListAsync(Token);
 
             Assert.Equal(
-                [("Added", false, true), ("Checked", true, true), ("Complete", false, false), ("Unfollowed", false, null)],
+                [("Added", false, true), ("Bare", false, null), ("Checked", true, true), ("Complete", false, false), ("Unfollowed", false, null)],
                 rows.Select(row => (row.TidalArtist.TidalId, row.IsChecked, row.IsUpdated)));
         }
 
         Assert.Equal(
             [
-                "[Discography] 1 artists were not found in the followed-artists collection (unfollowed?): Unfollowed",
-                "[Discography] 3 of 4 artists compared with Tidal, 2 with releases not checked yet",
+                "[Discography] 2 artists were not compared, Tidal returned nothing about them (unfollowed?): Bare, Unfollowed",
+                "[Discography] 3 of 5 artists compared with Tidal, 2 with releases not checked yet",
                 "  Added: 11 not checked yet",
                 .. Enumerable.Range(2, 10).Reverse().Select(day => $"    2026-12-{day:00}  EP      Added {day}"),
                 "    ... more than 10, 1 not listed",
@@ -292,12 +309,19 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
     {
         public List<string> Requests { get; } = [];
 
+        public string? Refused { get; init; }
+
         public Dictionary<string, string> Answers { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+
+            if (Requests[^1] == Refused)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            }
 
             return Task.FromResult(new HttpResponseMessage
             {

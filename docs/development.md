@@ -199,8 +199,10 @@ places. `TidalSyncService` runs each sync in a log scope that is a plain string,
 scope in front of the message, so the warnings of the HTTP handlers carry it too. The scopes `HttpClient` opens for its
 requests are not strings and are skipped.
 
-**A sync logs one information message, the summary it returns, or `Error` when it failed.** Nothing announces a step or
-counts progress, so the box stays empty until the first sync is done; that the run is alive shows on the taskbar button.
+**A sync logs one information message, the summary it returns, or `Error` when it failed.** It logs both when it
+failed after a save (the rebuild of `MuSync-All`, the removal from the Tidal collection): the next run no longer sees
+what that save changed. Nothing announces a step or counts progress, so the box stays empty until the first sync is
+done; that the run is alive shows on the taskbar button.
 Warnings (a playlist that could not be read, a release without details) still come as they happen. The summary of
 Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
 songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, what differs from its
@@ -248,8 +250,8 @@ nothing, else the number of missing releases and the ten newest of them, with a 
     ... more than 10, 27 not listed
 ```
 
-Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed is not compared: a
-warning names it, it has no line of its own, and its `IsUpdated` stays as it was.
+Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed, or lists
+without its details, is not compared: a warning names it, it has no line of its own, and its `IsUpdated` stays as it was.
 
 What `LogService` keeps:
 
@@ -758,8 +760,9 @@ the early return of a refused build removed) each failed their test. `Synchroniz
 selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
 of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
 the save), the combined playlist being rebuilt in every run with its size, its difference and the refused songs in the
-log, and the discography sync covering every artist, checked or not, and listing at most the ten newest releases each of
-them misses. Add a test class per subject; every word of a test name starts with a capital letter.
+log, the summary of a save surviving an error in the step after it, and the discography sync covering every artist,
+checked or not, and listing at most the ten newest releases each of them misses. Add a test class per subject; every word
+of a test name starts with a capital letter.
 
 What else works well here:
 

@@ -32,12 +32,21 @@ public sealed class TidalPlaylistsSyncService(
 
         var (synchronizationId, summary) = await writer.WriteAsync(library, cancellationToken).ConfigureAwait(false);
 
-        var combined = await new TidalCombinedPlaylistWriter(client, loggerFactory.CreateLogger<TidalCombinedPlaylistWriter>())
-            .RebuildAsync(TidalConstants.GeneratedPlaylists.CombinedName, library, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            var combined = await new TidalCombinedPlaylistWriter(client, loggerFactory.CreateLogger<TidalCombinedPlaylistWriter>())
+                .RebuildAsync(TidalConstants.GeneratedPlaylists.CombinedName, library, cancellationToken)
+                .ConfigureAwait(false);
 
-        var combinedSummary = await writer.WriteCombinedAsync(synchronizationId, combined, CancellationToken.None).ConfigureAwait(false);
+            var combinedSummary = await writer.WriteCombinedAsync(synchronizationId, combined, CancellationToken.None).ConfigureAwait(false);
 
-        return $"{summary}{Environment.NewLine}{combinedSummary}";
+            return $"{summary}{Environment.NewLine}{combinedSummary}";
+        }
+        catch
+        {
+            // The backup is saved by now, and the next run no longer sees what it changed.
+            loggerFactory.CreateLogger<TidalPlaylistsSyncService>().LogInformation("{Summary}", summary);
+            throw;
+        }
     }
 }
