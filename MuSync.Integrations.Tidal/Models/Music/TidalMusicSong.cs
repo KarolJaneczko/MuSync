@@ -5,8 +5,6 @@ namespace MuSync.Integrations.Tidal.Models.Music;
 
 public sealed class TidalMusicSong
 {
-    public int Position { get; set; }
-
     public string Id { get; set; } = string.Empty;
 
     public string Type { get; set; } = TidalConstants.ResourceTypes.Tracks;

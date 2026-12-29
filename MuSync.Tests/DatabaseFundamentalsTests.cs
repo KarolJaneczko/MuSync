@@ -16,14 +16,14 @@ namespace MuSync.Tests;
 /// <summary>
 /// The ground the rest of the app stands on, each test against a database file of its own in a temporary directory:
 /// where the file goes, the schema and its prefixes, UTC timestamps, the cascade, the session log, and the playlist
-/// backup's baseline. Nothing here touches MuSync-Cache.
+/// backup's baseline and summary. Nothing here touches MuSync-Cache.
 /// </summary>
 public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IClassFixture<TemporaryDataFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task The_database_is_created_in_the_fixture_directory_and_nowhere_else()
+    public async Task The_Database_Is_Created_In_The_Fixture_Directory_And_Nowhere_Else()
     {
         var database = fixture.CreateDatabase();
 
@@ -38,7 +38,7 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task Every_table_of_the_model_exists_and_carries_the_prefix_of_its_layer()
+    public async Task Every_Table_Of_The_Model_Exists_And_Carries_The_Prefix_Of_Its_Layer()
     {
         var database = fixture.CreateDatabase();
         await using var context = await database.Service.OpenAsync(Token);
@@ -56,7 +56,7 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task A_timestamp_written_as_UTC_comes_back_as_UTC()
+    public async Task A_Timestamp_Written_As_UTC_Comes_Back_As_UTC()
     {
         var database = fixture.CreateDatabase();
         var startedAt = new DateTime(2026, 12, 12, 15, 30, 45, DateTimeKind.Utc);
@@ -80,7 +80,7 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task Deleting_a_general_row_takes_its_integration_row_with_it()
+    public async Task Deleting_A_General_Row_Takes_Its_Integration_Row_With_It()
     {
         var database = fixture.CreateDatabase();
         await using var context = await database.Service.OpenAsync(Token);
@@ -95,7 +95,7 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task The_log_service_opens_and_closes_a_session_row()
+    public async Task The_Log_Service_Opens_And_Closes_A_Session_Row()
     {
         var database = fixture.CreateDatabase();
 
@@ -115,14 +115,14 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task The_playlist_backup_writes_a_baseline_and_nothing_for_an_unchanged_library()
+    public async Task The_Playlist_Backup_Writes_A_Baseline_And_Nothing_For_An_Unchanged_Library()
     {
         var database = fixture.CreateDatabase();
         var writer = new TidalPlaylistsWriter(database.Service, NullLogger.Instance);
         await writer.EnsureReadyAsync(Token);
 
-        var first = await writer.WriteAsync(Library(), Token);
-        var second = await writer.WriteAsync(Library(), Token);
+        var (first, _) = await writer.WriteAsync(Library(), Token);
+        var (second, _) = await writer.WriteAsync(Library(), Token);
 
         await using var context = await database.Service.OpenAsync(Token);
         var changes = await context.MusicHistories.AsNoTracking().ToListAsync(Token);
@@ -137,11 +137,39 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
     }
 
     [Fact]
-    public async Task A_combined_build_Tidal_refused_as_a_whole_records_nothing()
+    public async Task The_Playlist_Summary_Lists_The_Songs_That_Left_And_Joined()
     {
         var database = fixture.CreateDatabase();
         var writer = new TidalPlaylistsWriter(database.Service, NullLogger.Instance);
-        var synchronization = await writer.WriteAsync(Library(), Token);
+
+        Assert.Equal(["  Playlist: new, 2 songs"], (await SummaryAsync(writer, Library()))[1..]);
+        Assert.Empty((await SummaryAsync(writer, Library()))[1..]);
+
+        var changed = Library();
+        changed.Playlists[0] = changed.Playlists[0] with { Songs = [Song("t2", "Second"), Song("t3", "Third"), Song("t4", "Fourth")] };
+
+        Assert.Equal(
+            [
+                "1 listed, 0 new, 1 modified, 0 deleted; songs: 2 added, 1 removed (synchronization 3)",
+                "  Playlist: 2 -> 3 songs",
+                "    - Artist - First",
+                "    + Artist - Third",
+                "    + Artist - Fourth",
+            ],
+            await SummaryAsync(writer, changed));
+
+        var replaced = Library();
+        replaced.Playlists[0] = replaced.Playlists[0] with { Playlist = new TidalMusicPlaylist { Id = "p2", Name = "Other" } };
+
+        Assert.Equal(["  Other: new, 2 songs", "  Playlist: deleted"], (await SummaryAsync(writer, replaced))[1..]);
+    }
+
+    [Fact]
+    public async Task A_Combined_Build_Tidal_Refused_As_A_Whole_Records_Nothing()
+    {
+        var database = fixture.CreateDatabase();
+        var writer = new TidalPlaylistsWriter(database.Service, NullLogger.Instance);
+        var (synchronization, _) = await writer.WriteAsync(Library(), Token);
 
         int before;
         await using (var context = await database.Service.OpenAsync(Token))
@@ -162,6 +190,9 @@ public sealed class DatabaseFundamentalsTests(TemporaryDataFixture fixture) : IC
                 Token));
         }
     }
+
+    private static async Task<string[]> SummaryAsync(TidalPlaylistsWriter writer, TidalLibrary library) =>
+        (await writer.WriteAsync(library, Token)).Summary.Split(Environment.NewLine);
 
     private static TidalLibrary Library() => new()
     {

@@ -1,26 +1,22 @@
 using Microsoft.Extensions.Logging;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Clients;
-using MuSync.Shared.Functionalities;
 
 namespace MuSync.Integrations.Tidal.Services.Artists;
 
 public sealed class TidalArtistsSyncService(
     TidalApiClientFactory clientFactory,
     DatabaseService databaseService,
-    ILoggerFactory loggerFactory) : IFunctionality
+    ILoggerFactory loggerFactory)
 {
-    public string Group => FunctionalityGroups.Syncing;
-    public string Name => "Sync followed artists";
-
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
         var (followed, readWholeCollection) =
-            await new TidalArtistsReader(clientFactory.Create(), loggerFactory.CreateLogger<TidalArtistsReader>())
+            await new TidalArtistsReader(clientFactory.Create())
                 .ReadAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-        await new TidalArtistsWriter(databaseService, loggerFactory.CreateLogger<TidalArtistsWriter>())
+        return await new TidalArtistsWriter(databaseService, loggerFactory.CreateLogger<TidalArtistsWriter>())
             .WriteAsync(followed, readWholeCollection, cancellationToken)
             .ConfigureAwait(false);
     }

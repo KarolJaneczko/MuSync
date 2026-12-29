@@ -4,7 +4,6 @@
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="pack://application:,,,/Resources/Colors.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Resources/Typography.xaml" />
-
         <ResourceDictionary Source="pack://application:,,,/Resources/Controls/SurfaceStyles.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Resources/Controls/ButtonStyles.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Resources/Controls/TextBoxStyles.xaml" />

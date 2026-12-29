@@ -157,13 +157,39 @@
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
 
-    <Style x:Key="RowActionButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
-        <Setter Property="Padding" Value="8,4" />
-        <Setter Property="ContentTemplate">
+    <Style x:Key="OptionCheckBoxStyle" TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisualStyle}" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
             <Setter.Value>
-                <DataTemplate>
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" />
-                </DataTemplate>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel x:Name="Root" Orientation="Horizontal" Background="Transparent">
+                        <Border Width="16"
+                                Height="16"
+                                Margin="0,0,8,0"
+                                BorderBrush="{StaticResource InkBrush}"
+                                BorderThickness="1">
+                            <Path x:Name="Mark"
+                                  Data="M 3,7 L 6,10 L 11,4"
+                                  Stroke="{StaticResource InkBrush}"
+                                  StrokeThickness="2"
+                                  Visibility="Hidden" />
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Root" Property="Opacity" Value="0.3" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>

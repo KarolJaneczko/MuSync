@@ -29,8 +29,7 @@ public sealed class TemporaryDataFixture : IDisposable
     {
         var directory = Path.Combine(Root, $"database-{Interlocked.Increment(ref _created)}");
         var service = new DatabaseService(
-            Options.Create(new GeneralSettings { MainDataDirectory = directory }),
-            NullLogger<DatabaseService>.Instance);
+            Options.Create(new GeneralSettings { MainDataDirectory = directory }));
 
         return new TestDatabase(service, Path.Combine(directory, AppConstants.Database.FileName));
     }

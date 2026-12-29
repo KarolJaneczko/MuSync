@@ -11,8 +11,8 @@ public sealed class TidalDiscographyReader(
     IReadOnlySet<string> collectionReleaseIds,
     ILogger logger)
 {
-    public async Task<List<(int TidalDiscographyId, bool HasNewMaterial)>> ReadAsync(
-        IReadOnlyList<(string TidalId, int TidalDiscographyId)> toCheck,
+    public async Task<List<TidalDiscographyResult>> ReadAsync(
+        IReadOnlyList<(string TidalId, int TidalDiscographyId, string Artist)> toCheck,
         CancellationToken cancellationToken)
     {
         if (toCheck.Count == 0)
@@ -25,8 +25,6 @@ public sealed class TidalDiscographyReader(
         var candidateTidalIds = toCheck.Select(candidate => candidate.TidalId).ToHashSet(StringComparer.Ordinal);
         var releaseIdsByArtist = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        logger.LogInformation("Fetching releases for {ArtistCount} checked artists...", toCheck.Count);
-
         const string path = $"{TidalConstants.ApiPaths.CollectionArtists}?include=items,items.albums";
 
         await foreach (var page in client.GetAllPagesAsync(path, cancellationToken).ConfigureAwait(false))
@@ -36,12 +34,16 @@ public sealed class TidalDiscographyReader(
             foreach (var identifier in page.Data.Where(identifier =>
                          identifier.Type == TidalConstants.ResourceTypes.Artists && candidateTidalIds.Contains(identifier.Id)))
             {
-                var resource = included.GetValueOrDefault(identifier.SelfKey);
+                if (!included.TryGetValue(identifier.SelfKey, out var resource))
+                {
+                    continue;
+                }
+
                 var releaseIds = releaseIdsByArtist[identifier.Id] = [];
 
-                releaseIds.AddRange(resource?.RelatedIdentifiers("albums").Select(related => related.Id) ?? []);
+                releaseIds.AddRange(resource.RelatedIdentifiers("albums").Select(related => related.Id));
 
-                var next = resource?.Relationships.GetValueOrDefault("albums")?.Links?.Next;
+                var next = resource.Relationships.GetValueOrDefault("albums")?.Links?.Next;
 
                 await foreach (var releasePage in client.GetAllPagesAsync(next, cancellationToken).ConfigureAwait(false))
                 {
@@ -54,49 +56,27 @@ public sealed class TidalDiscographyReader(
         if (missing.Count > 0)
         {
             logger.LogWarning(
-                "Discography: {Count} checked artists were not found in the followed-artists collection (unfollowed?): {Ids}",
+                "{Count} artists were not compared, Tidal returned nothing about them (unfollowed?): {Artists}",
                 missing.Count,
-                string.Join(", ", missing.Select(candidate => candidate.TidalId)));
+                string.Join(", ", missing.Select(candidate => candidate.Artist)));
         }
 
         var releasesById = await ResolveReleasesAsync(releaseIdsByArtist.Values.SelectMany(ids => ids), cancellationToken)
             .ConfigureAwait(false);
 
         var results = toCheck
+            .Where(candidate => releaseIdsByArtist.ContainsKey(candidate.TidalId))
             .Select(candidate =>
             {
-                var releases = FilterReleases(releaseIdsByArtist.GetValueOrDefault(candidate.TidalId) ?? [], releasesById);
-                var hasNewMaterial = GroupMissing(releases, collectionReleaseIds).Any();
+                var releases = FilterReleases(releaseIdsByArtist[candidate.TidalId], releasesById)
+                    .OrderByDescending(release => release.ReleaseDate);
+                var missingReleases = GroupMissing(releases, collectionReleaseIds).Select(group => group.First());
 
-                return (candidate.TidalDiscographyId, HasNewMaterial: hasNewMaterial);
+                return new TidalDiscographyResult(candidate.TidalDiscographyId, candidate.Artist, [.. missingReleases]);
             })
             .ToList();
 
-        logger.LogInformation(
-            "Discography: {CheckedCount} artists checked, {UpdatedCount} with new material",
-            results.Count,
-            results.Count(result => result.HasNewMaterial));
-
         return results;
-    }
-
-    public async Task<List<TidalMusicRelease>> GetMissingReleasesAsync(string artistTidalId, CancellationToken cancellationToken)
-    {
-        WarnIfCollectionIsEmpty();
-
-        var releaseIds = new List<string>();
-        var path = TidalApiQuery.Path(TidalConstants.ApiPaths.ArtistAlbumsFormat, artistTidalId);
-
-        await foreach (var page in client.GetAllPagesAsync(path, cancellationToken).ConfigureAwait(false))
-        {
-            releaseIds.AddRange(page.Data.Select(identifier => identifier.Id));
-        }
-
-        var releasesById = await ResolveReleasesAsync(releaseIds, cancellationToken).ConfigureAwait(false);
-
-        var releases = FilterReleases(releaseIds, releasesById);
-
-        return [.. GroupMissing(releases, collectionReleaseIds).Select(group => group.First())];
     }
 
     private IEnumerable<TidalMusicRelease> FilterReleases(IEnumerable<string> releaseIds, Dictionary<string, TidalMusicRelease> releasesById) =>
@@ -143,7 +123,7 @@ public sealed class TidalDiscographyReader(
     {
         if (collectionReleaseIds.Count == 0)
         {
-            logger.LogWarning("Discography: the database holds no saved releases, so every release counts as missing - run Sync collection first");
+            logger.LogWarning("The database holds no saved releases, so every release counts as missing - run the Collection sync first");
         }
     }
 }

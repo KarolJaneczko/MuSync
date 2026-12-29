@@ -60,6 +60,9 @@ public sealed class TidalMusicRelease
         Id = resource.Id,
         Title = resource.GetString("title") ?? $"(release {resource.Id})",
         ReleaseTypeRaw = resource.GetString("type"),
+        ReleaseDate = DateOnly.TryParse(resource.GetString("releaseDate"), CultureInfo.InvariantCulture, out var releaseDate)
+            ? releaseDate
+            : null,
         Availability = resource.GetStrings("availability"),
     };
 
@@ -74,9 +77,6 @@ public sealed class TidalMusicRelease
             .Select(artist => artist.GetString("name"))
             .OfType<string>());
         release.ArtistIds = [.. resource.RelatedIdentifiers("artists").Select(artist => artist.Id)];
-        release.ReleaseDate = DateOnly.TryParse(resource.GetString("releaseDate"), CultureInfo.InvariantCulture, out var releaseDate)
-            ? releaseDate
-            : null;
         release.Barcode = resource.GetString("barcodeId");
         release.NumberOfTracks = resource.GetInt32("numberOfItems");
         release.DurationSeconds = resource.GetString("duration").ToDurationSeconds();
@@ -85,5 +85,5 @@ public sealed class TidalMusicRelease
         return release;
     }
 
-    public override string ToString() => $"[{ReleaseTypeRaw}: '{Title}']";
+    public override string ToString() => $"{ReleaseDate,-10:O}  {ReleaseTypeRaw,-6}  {Title}";
 }

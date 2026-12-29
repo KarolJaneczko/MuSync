@@ -52,8 +52,7 @@ the database. They stay as the record of what was measured; the code they name i
     requests throttle and retry in lockstep; exhausting the budget exports tracks with empty artists.
     For a backup tool that trades "slow but complete" for "fast but silently lossy".
   - `_warnings` is exported into the backup by reference, so parallel appends make the JSON diff unstably
-    between runs; and the `[{Index}/{PlaylistCount}] {PlaylistName}` line is the app's only progress
-    feedback, which a completion-ordered counter destroys.
+    between runs.
 
   **If revisited:** fix the auth layer first (token-scoped invalidation, retry jitter), then parallelise
   *only* the enrichment pass, at 2–3 concurrent requests, collecting warnings per chunk and appending in
@@ -71,7 +70,8 @@ the database. They stay as the record of what was measured; the code they name i
   gives the `429` no header and no quota (none of its 381 operations declares one, `info.version` 1.10.162), and run
   time follows the request count (5.3–5.6 s per refusal over the 13 runs), so a real gain has to send fewer
   requests. If the policy is wanted anyway, only a `GET`-only spacing harness at 5, 4 and 3 s, run with the real
-  token, can decide it.
+  token, can decide it. The database no longer collects these warnings: a `429` is a `Debug` line now, so counting
+  them again starts with raising its level in `TidalRetryHandler`.
 
 - **Tuple `(Type, Id)` dictionary keys** instead of the interpolated `"type/id"`: correct, but the
   code-size claim was overstated and it is a micro-optimisation on a dictionary that holds hundreds of
@@ -89,5 +89,4 @@ review first:
   4 KB buffer, so every `SerializeAsync` flush blocks a thread-pool thread.
 - **A typed `HttpClient`** instead of the named client plus `IHttpClientFactory.CreateClient`. (The creation now
   sits in one place, `TidalApiClientFactory`, so this would be a change to that class only.)
-- **`Enumerable.Index()`** for the playlist counter, and a target-typed conditional in
-  `TidalApiResource.GetStrings` — both cosmetic.
+- **A target-typed conditional** in `TidalApiResource.GetStrings` — cosmetic.

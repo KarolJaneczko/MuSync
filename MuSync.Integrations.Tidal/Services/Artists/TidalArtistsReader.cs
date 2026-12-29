@@ -1,13 +1,10 @@
-using Microsoft.Extensions.Logging;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Constants;
 using MuSync.Integrations.Tidal.Models.Music;
 
 namespace MuSync.Integrations.Tidal.Services.Artists;
 
-public sealed class TidalArtistsReader(
-    TidalApiClient client,
-    ILogger logger)
+public sealed class TidalArtistsReader(TidalApiClient client)
 {
     public async Task<(List<TidalMusicArtist> Artists, bool ReadWholeCollection)> ReadAsync(CancellationToken cancellationToken)
     {
@@ -15,8 +12,6 @@ public sealed class TidalArtistsReader(
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pages = 0;
         const string path = $"{TidalConstants.ApiPaths.CollectionArtists}?include=items,items.profileArt,items.roles";
-
-        logger.LogInformation("Fetching followed artists...");
 
         await foreach (var page in client.GetAllPagesAsync(path, cancellationToken).ConfigureAwait(false))
         {

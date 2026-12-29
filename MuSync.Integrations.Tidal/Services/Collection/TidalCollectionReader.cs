@@ -16,8 +16,6 @@ public sealed class TidalCollectionReader(
         var withoutDetails = 0;
         const string path = $"{TidalConstants.ApiPaths.CollectionAlbums}?include=items,items.artists";
 
-        logger.LogInformation("Fetching the collection...");
-
         await foreach (var page in client.GetAllPagesAsync(path, cancellationToken).ConfigureAwait(false))
         {
             var included = page.IncludedByKey();
@@ -39,7 +37,7 @@ public sealed class TidalCollectionReader(
         if (withoutDetails > 0)
         {
             logger.LogWarning(
-                "Collection: Tidal returned no details for {Count} releases - they are skipped and stay in the collection",
+                "Tidal returned no details for {Count} releases - they are skipped and stay in the collection",
                 withoutDetails);
         }
 

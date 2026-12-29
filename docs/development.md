@@ -1,11 +1,11 @@
 # MuSync: developer guide
 
-WPF desktop app with four functionalities: **Sync playlists** backs up Tidal playlists into the SQLite database,
-with a history of what changed between runs, and optionally mirrors every synchronized track into one Tidal
-playlist, **Sync followed artists**
-mirrors the artists the user follows into a SQLite database, **Sync discography** flags the followed artists
-that have releases missing from the Tidal collection, and **Sync collection** copies the releases saved in
-the Tidal collection into the same database.
+WPF desktop app with one functionality, **Syncing**: a run does the selected syncs one after another.
+**Artists** mirrors the artists the user follows into the SQLite database, **Collection** moves the releases saved in the
+Tidal collection there (once they are in the database, they are removed from Tidal), **Playlists** backs up Tidal
+playlists, with a history of what changed between runs, and rebuilds `MuSync-All`, the one playlist on Tidal with the
+songs of all of them, and **Discography** compares every followed artist, marked as checked or not, with Tidal and lists
+the releases missing from the database.
 
 Single-user tool, no CI. `MuSync.Tests` holds the unit tests (xUnit); the rest of the verification happens through
 throwaway harnesses (see **Verifying changes**). This file is the authority on the code and the data.
@@ -49,6 +49,15 @@ commit hash` on a 64-character hash. The cost is no source link in the `.pdb`, w
 primary constructors and collection expressions to `warning`, which `EnforceCodeStyleInBuild` makes the build
 report. An up-to-date build compiles nothing and so reports none of it; add `--no-incremental` to see them.
 
+The IDE is JetBrains Rider. `.idea/.idea.MuSync/.idea` holds its project files: the shared ones are tracked, and the
+`.gitignore` inside it keeps the personal ones (`workspace.xml`, `shelf/`, data sources) out, as the root one does with
+`*.DotSettings.user`. The `resharper_` rules in `.editorconfig` keep the code style through a Code Cleanup: braces always,
+expression bodies, trailing commas, no indentation inside XML docs. Use the *MuSync* profile (`MuSync.slnx.DotSettings`):
+the built-in ones do things `.editorconfig` cannot switch off. *Reformat & Apply Syntax Style* drops argument names
+(`optional: false`), and *Full Cleanup* also reorders members. One of the rules switches an inspection off, *Possible
+performance issues caused by unlimited string length*: it is about SQL Server, where a string without a maximum length
+becomes `nvarchar(max)`, while SQLite stores every string as `TEXT` and knows no length.
+
 ## Layout
 
 | Project | Holds |
@@ -65,21 +74,23 @@ and the integration registers its own settings in `AddTidalIntegration()`.
 
 References run `App` → `Integrations.Tidal` → `Core` → `Shared`, and `App` → `Core` directly, for the DI call, the
 `DatabaseService` warm-up in `App.OnStartup` and the `LogService` that the views and the runner take themselves. No
-view opens the database: the Discography board's query and its check-in sit behind `IDiscographyFunctionality`.
+view opens the database.
 
 ## Functionalities
 
-A functionality implements `IFunctionality` (`Group` + `Name` + `RunAsync`) and is registered in the
-container. `MainWindow` groups the registrations and builds the sidebar from them — Functionalities → the
-group (`Syncing`) → the functionalities in it, sorted by `Name` — plus a `FunctionalityView` per functionality.
-For an `IDiscographyFunctionality` it also hosts a `DiscographyBoardView` between the header and the log
-box: the board takes the height and the log box 120 px, and a view without a board gives it all to the log box.
-Adding one needs no XAML and no window change; a new group needs a constant in `FunctionalityGroups`.
+A functionality implements `IFunctionality` (`Name` + `RunAsync`) and is registered in the container. `MainWindow` builds
+the sidebar from the registrations, in their order: one button right under MENU and one `FunctionalityView` per
+functionality. Adding one needs no XAML and no window change.
+
+A functionality's `Options` (none by default) are the check boxes under its name, each a `FunctionalityOption`: a name,
+the work it stands for, which returns the summary to log, and whether it is selected. They are disabled during a run, and
+a change lasts until the app closes. **Syncing** has one per sync, listed in the order they run in: Artists,
+Collection, Playlists, Discography. All are selected except Discography, which takes about ten minutes.
 
 Each view owns its log box: it subscribes to `AppLoggerProvider.MessageLogged` only while its own run is in
 flight, so one functionality's output never lands in another's box. They do share one session at a time in the
 database (see **Logging**), so a running view disables the other views' Run buttons — and `FunctionalityRunner`
-turns away any run, a double-click on a board row included, while its own Run button is disabled. The window's
+turns away any run while its own Run button is disabled. The window's
 taskbar button shows the indeterminate progress state for as long as a run is in flight (`MainWindow.Register`, off
 the same `RunningChanged`); there is deliberately no elapsed-time timer, status line or warning counter.
 
@@ -87,17 +98,17 @@ The box follows the end of the log only while the reader is at the bottom. `Func
 current from the box's scroll events, not from its geometry at flush time (a view that is not shown is not measured,
 so a geometry check would latch it off): a change of the content or of the window is not the reader scrolling. A box
 scrolled up stays where it is, also across showing another view and coming back, and one at the bottom catches up with
-the next line. The cost: a reader who scrolled up and left does not see the run's last line (`Done`, `Canceled`,
+the next line. The cost: a reader who scrolled up and left does not see the run's last line (a summary, `Canceled`,
 `Error`) come into view. Scrolling back down follows again, and the next run starts at the end.
 
 The view that owns a run shows a Cancel button beside its Run button, for as long as that run is in flight and in no
-other view. It calls `FunctionalityRunner.Cancel()`, which does not go through `RunExclusiveAsync`: that gate turns a
-call away while Run is disabled, so a double-click on a board row would otherwise cancel the run it was turned away
-from. Run does not turn into Cancel either, because its `IsEnabled` is the lock between views. Closing the window
-cancels the same way. Nothing rolls a cancelled run back, so it can leave:
+other view. Run does not turn into Cancel, because its `IsEnabled` is the lock between views. Closing the window
+cancels the same way. A cancel ends the whole run: what the earlier syncs saved stays, the later ones do not start.
+Nothing rolls a cancelled run back, so it can leave:
 
-- **Sync playlists:** the backup is one `SaveChanges`, so a cancel during the fetch or during the write leaves the
-  database as it was. After it, a cancel in the combined step changes Tidal and records nothing: the combined playlist
+- **Playlists:** the backup is one `SaveChanges`, so a cancel during the fetch or during the write leaves the
+  database as it was.
+- **The combined step** (after that write): a cancel changes Tidal and records nothing: the combined playlist
   is built before the previous one is deleted, so a cancel while it is being filled leaves a half-filled playlist of
   that name beside the complete one (the next run finds both by name and deletes them once its own is built), and no
   `Combined` rows are written. The stored content of `MuSync-All` stays that of the last recorded build, so the next
@@ -105,27 +116,31 @@ cancels the same way. Nothing rolls a cancelled run back, so it can leave:
   its only traces are the `Music_Sessions` row and the extra `MuSync-All` on Tidal; a synchronization without a `Combined`
   row proves nothing, because a rebuild identical to the last one writes none either. An *error* inside the rebuild is
   saved in `Tidal_Sessions`.
-- **Sync collection:** the database write is one `SaveChanges`, whole or not at all. A cancel in the removal leaves
+- **Collection:** the database write is one `SaveChanges`, whole or not at all. A cancel in the removal leaves
   part of the releases in Tidal's collection, and the next run stores them again (matched on `TidalId`) and removes
   what is left, so the removal can be repeated.
 - **The other writers** also commit with one `SaveChanges` (Discography has two, so a cancel between them leaves the
   new rows with `IsUpdated` still `null`): no cancel leaves half a write.
 
-The token also reaches the sign-in wait (`GetAuthorizationCodeAsync`, 5 minutes, Sync playlists and Sync collection
-with the flag on), which stops its listener when the run is cancelled.
+The token also reaches the sign-in wait (`GetAuthorizationCodeAsync`, 5 minutes), which stops its listener when the run
+is cancelled.
 
-A sync service is the functionality and does nothing but orchestrate; the work is split by direction, so
+An error ends only its own sync: it is logged and the next one starts. That includes a sign-in that was not completed,
+so each of the remaining syncs asks for it again.
+
+A sync service does nothing but orchestrate; the work is split by direction, so
 the name says where the data goes:
 
-- **`...SyncService`** — the entry point, one per functionality (`TidalPlaylistsSyncService`,
-  `TidalArtistsSyncService`): open a session, read, write.
+- **`...SyncService`** — the entry point, one per sync (`TidalPlaylistsSyncService`,
+  `TidalArtistsSyncService`): read, write, return the summary of what changed. `TidalSyncService` is the functionality
+  that runs them and logs those summaries.
 - **`...Reader`** — platform in (`TidalLibraryReader`, `TidalArtistsReader`).
 - **`...Writer`** — data out, wherever it goes: the database (`TidalArtistsWriter`, `TidalPlaylistsWriter`) or back
   to the platform (`TidalCombinedPlaylistWriter`).
 
-Each functionality owns a folder under `MuSync.Integrations.Tidal/Services/` — `Playlists`, `Artists`,
-`Collection`, `Discographies` — with its sync service, reader and writers, and `Auth` holds
-`TidalAuthService`. Nothing sits loose in `Services/`. What more than one functionality needs is a service of
+Each sync owns a folder under `MuSync.Integrations.Tidal/Services/` — `Playlists`, `Artists`,
+`Collection`, `Discographies` — with its sync service, reader and writers, `Syncing` holds `TidalSyncService` and `Auth`
+holds `TidalAuthService`. Nothing sits loose in `Services/`. What more than one sync needs is a service of
 its own instead of a copy: `TidalApiClientFactory` (in `Clients/`) builds the API client for a run, so no sync
 service touches `IHttpClientFactory`.
 
@@ -133,36 +148,39 @@ A synchronization reports what it added and what it removed, not what it "update
 move constantly (13 of 14 artists changed within three days), so an update counter is nonzero on every run
 and says nothing.
 
-Flow of **Sync playlists**: `FunctionalityView` → `TidalPlaylistsSyncService` →
+Flow of **Syncing**: `FunctionalityView` → `TidalSyncService` → the selected syncs, always in the order
+Artists, Collection, Playlists, Discography. Discography is last because it reads what Artists and Collection have saved.
+
+Flow of **Playlists**: `TidalPlaylistsSyncService` →
 `TidalPlaylistsWriter.EnsureReadyAsync` (the preflight, before any request) → `TidalApiClient` →
 `TidalLibraryReader` → `TidalPlaylistsWriter.WriteAsync` → `DatabaseService` (writes `MuSync.db`) →
-`TidalCombinedPlaylistWriter` (optional) → `TidalPlaylistsWriter.WriteCombinedAsync`.
+`TidalCombinedPlaylistWriter` → `TidalPlaylistsWriter.WriteCombinedAsync`.
 
-Flow of **Sync followed artists**: `FunctionalityView` → `TidalArtistsSyncService` →
+The combined playlist (`MuSync-All`) holds every song of the backed-up playlists once. Every Playlists run builds it
+anew, also when nothing changed, which takes about 40 s; a link to it works until the next run, because the new playlist
+has an id of its own.
+
+Flow of **Artists**: `TidalArtistsSyncService` →
 `TidalApiClient` → `TidalArtistsReader` → `TidalArtistsWriter` → `DatabaseService`
 (writes `MuSync.db`).
 
-Flow of **Sync collection**: `FunctionalityView` → `TidalCollectionSyncService` → `TidalApiClient` →
-`TidalCollectionReader` → `TidalCollectionWriter` → `DatabaseService`, and only when
-`RemoveFromTidalCollection` is on, `TidalAuthService` is asked first whether the token may write (nothing is
-read otherwise) and `TidalCollectionRemovalWriter` takes the releases just stored out of the Tidal collection. The removal starts after the database write has committed and covers nothing the reader did
-not return with its details, so a release that was not stored is never removed.
+Flow of **Collection**: `TidalCollectionSyncService` → `TidalAuthService` (whether the token may write; nothing is read
+otherwise) → `TidalApiClient` → `TidalCollectionReader` → `TidalCollectionWriter` → `DatabaseService` →
+`TidalCollectionRemovalWriter`, which takes the releases just stored out of the Tidal collection. The removal starts only
+after the database write has committed (a write that fails ends the sync before it) and covers nothing the reader did not
+return with its details, so a release that was not stored is never removed.
 
-Flow of **Sync discography**: `FunctionalityView` → `TidalDiscographySyncService` → `TidalDiscographyWriter`
-(tracks every `Tidal_Artists` row, hands over the checked artists and the `TidalId`s saved in `Tidal_Releases`)
-→ `TidalDiscographyReader` (Tidal's side: the releases of each checked artist) → `TidalDiscographyWriter`
-again, which stores `IsUpdated`. The board (`DiscographyBoardView`: `GetBoardAsync` returns the artists to check,
-up to date and updated, each list ordered by name, case ignored, in the current culture) and *Check-in discography*
-(`MarkCheckedAsync`) are on `IDiscographyFunctionality` too and end in the same writer, so the board holds no
-`DatabaseService` or EF Core of its own. A double-click on an *Updated* row is raised as `RecheckRequested` and
-the `FunctionalityView` runs it through its runner (`RecheckArtistAsync`), so it is a run of its own.
+Flow of **Discography**: `TidalDiscographySyncService` → `TidalDiscographyWriter`
+(tracks every `Tidal_Artists` row, hands over all of them and the `TidalId`s saved in `Tidal_Releases`)
+→ `TidalDiscographyReader` (Tidal's side: the releases of each artist, reduced to the ones the database misses) →
+`TidalDiscographyWriter` again, which stores `IsUpdated`.
 
-No flow mentions signing in: every request gets its token from `TidalAuthHandler` — see **HTTP pipeline**. One
-service still calls `TidalAuthService.AuthorizeAsync` itself and discards the token it returns: Sync collection,
-only with `RemoveFromTidalCollection` on, to check the granted scope before it reads anything. Sync playlists calls it
-too, always, right after its preflight: a sign-in the handler does itself runs under the 60 s `HttpClient.Timeout`, so a
-browser sign-in that takes longer fails there with the framework's timeout message, while this call waits the 5
-minutes. `TidalAuthService.GetUserId` has no caller since the Tidal user id left the backup.
+No flow mentions signing in: every request gets its token from `TidalAuthHandler` — see **HTTP pipeline**.
+`TidalSyncService` still calls `TidalAuthService.AuthorizeAsync` itself before every sync and discards the token it
+returns: a sign-in the handler does itself runs under the 60 s `HttpClient.Timeout`, so a browser sign-in that takes
+longer fails there with the framework's timeout message, while this call waits the 5 minutes. Collection calls it too,
+because the scope check that follows needs a loaded token. `TidalAuthService.GetUserId` has no caller since the Tidal
+user id left the backup.
 
 `FunctionalityRunner`, which every view runs through, opens a session for every run and closes it after the
 run's last log line, so a functionality never does it itself.
@@ -176,11 +194,72 @@ output, and it writes no file. It hands every message to whoever listens:
 - `EntryLogged`, warnings and above as a `LogEntry` (UTC) — `LogService` in `MuSync.Core`, which keeps them in
   the database.
 
+Every message of a sync starts with its name, `[Artists] 111 artists in the database, 0 new, 0 unfollowed`, in both
+places. `TidalSyncService` runs each sync in a log scope that is a plain string, and `AppLoggerProvider` puts such a
+scope in front of the message, so the warnings of the HTTP handlers carry it too. The scopes `HttpClient` opens for its
+requests are not strings and are skipped.
+
+**A sync logs one information message, the summary it returns, or `Error` when it failed.** It logs both when it
+failed after a save (the rebuild of `MuSync-All`, the removal from the Tidal collection): the next run no longer sees
+what that save changed. Nothing announces a step or counts progress, so the box stays empty until the first sync is
+done; that the run is alive shows on the taskbar button.
+Warnings (a playlist that could not be read, a release without details) still come as they happen. The summary of
+Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
+songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, what differs from its
+last recorded build, or `unchanged`, and the songs Tidal refused (`!`), in every run as long as a playlist holds them.
+
+```
+[Playlists] 58 listed, 1 new, 1 modified, 1 deleted; songs: 4 added, 1 removed (synchronization 120)
+  Rock: 40 -> 41 songs
+    - Artist - A song that left
+    + Artist - A song that joined
+    + Artist - Another one
+  Chill: new, 2 songs
+  Jazz: deleted
+  MuSync-All: 3284 -> 3286 songs, 4 refused by Tidal
+    - Artist - A song that left
+    - Artist - The one song of Jazz
+    + Artist - A song that joined
+    + Artist - Another one
+    + Artist - The first song of Chill
+    + Artist - The second song of Chill
+    ! Artist - A song the catalogue dropped
+    ! (unknown artist) - A song dropped before its first backup
+    ! Artist - A third one
+    ! Artist - A fourth one
+```
+
+`modified` counts the stored playlists whose songs, order, name, description or access type changed. Only the songs get
+lines of their own. The message itself is not stored; the history in the database holds all of it (see **Database**).
+
+`(unknown artist)` is a song without artists in the database: Tidal names none for a song its catalogue has dropped, so
+one that was dropped before its first backup never had any (see [tidal-api.md](tidal-api.md)).
+
+The summary of Discography goes on with the result of every artist, ordered by name: `OK` when the database misses
+nothing, else the number of missing releases and the ten newest of them, with a last line when there are more:
+
+```
+[Discography] 111 of 111 artists compared with Tidal, 48 with releases not checked yet
+  First artist: OK
+  Second artist: 2 not checked yet
+    2026-11-14  SINGLE  A new single
+    2024-02-09  EP      An older EP
+  Third artist: 37 not checked yet
+    2026-12-04  ALBUM   The newest of them
+    (nine more)
+    ... more than 10, 27 not listed
+```
+
+Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed, or lists
+without its details, is not compared: a warning names it, it has no line of its own, and its `IsUpdated` stays as it was.
+
 What `LogService` keeps:
 
 - **Warnings and errors, under the session of the run in progress.** `FunctionalityRunner` opens a `Music_Sessions` row
   when a run starts and closes it after the run's last log line, the error that ended the run included; each
-  warning or error becomes a `Tidal_Sessions` row carrying the functionality's name. A session whose
+  warning or error becomes a `Tidal_Sessions` row carrying the functionality's name. That is `Syncing` for all
+  four syncs, told apart by the prefix of `Message`; older rows carry its previous name (`Synchronization`) or the names
+  the syncs had as separate functionalities (`Sync playlists`, `Sync collection`, `Sync discography`). A session whose
   `FinishedAt` is `NULL` did not end cleanly: the app died in it, was closed while its run was still going after
   the shutdown timeout, or closing it failed (the box says so).
 - **Criticals** (`LogLevel.Critical`) in `App_Criticals`, with or without a session, and not copied into
@@ -213,11 +292,10 @@ the synchronous twin of `OpenAsync`, exists for this: a log call cannot await.
 
 Deliberate gaps, and what they cost:
 
-- Warnings and errors logged while no session is open are not kept; they reach the debug output only. That is a
-  board failing between runs, the shutdown, and what the board refresh after a Discography run logs, because
-  the session is closed before `afterward` runs.
-- The reverse: a session is a time window, so a warning or error from anywhere in the app logged during a run —
-  another view's board action included — is saved under that run and its functionality.
+- Warnings and errors logged while no session is open are not kept; they reach the debug output only. That is the
+  shutdown, and a run whose session could not be opened.
+- The reverse: a session is a time window, so a warning or error from anywhere in the app logged during a run is saved
+  under that run and its functionality.
 - `Music_Sessions` carries no functionality, by design: a run that logged nothing, or died, is a row of timestamps that
   cannot say what it was. Only `Tidal_Sessions` names the functionality, on each entry.
 - Every entry of a session goes to `Tidal_Sessions`, whatever the functionality, because every functionality is
@@ -226,15 +304,14 @@ Deliberate gaps, and what they cost:
 - Saves are synchronous, on the thread that logged them — about 2–3 ms each when idle (400 from eight threads
   took 0.7–2.3 s, more under load); warnings are few, a burst of hundreds slows the run by that much apiece.
   Opening the session runs on a pool thread (`FunctionalityRunner` wraps `BeginSessionAsync` in `Task.Run`), so the
-  Run click returns at once whatever the open costs; closing it when the run ends, and the board refresh after a
-  Discography run, still run on the UI thread. Opening or closing a session takes 2–6 ms once EF Core is warm, and
+  Run click returns at once whatever the open costs; closing it when the run ends still runs on the UI thread.
+  Opening or closing a session takes 2–6 ms once EF Core is warm, and
   `DatabaseService.WarmUpAsync` makes it so in the background (`App.OnStartup`, once the
   window is idle: a private in-memory database, so it never touches `MainDataDirectory` or the file and logs
   nothing; about 0.7–0.8 s of pool-thread CPU; a failure only reaches the debug output). A click a second or more
   after launch then opens in about 45 ms and closes in about 55 ms (the first touch of the real file, which the
   warm-up cannot cover), against 0.6 s and 0.15 s cold; a click while the warm-up still runs does the cold work
-  itself, in parallel. The warm-up runs the session path only, so the board query the Discography view makes when
-  it is first shown still costs about 45 ms. Measured in a console harness (Release) and, for the whole fail-fast
+  itself, in parallel. Measured in a console harness (Release) and, for the whole fail-fast
   Sync collection run, in the real exe through UI Automation: from the click to the error line 0.57–0.68 s cold and
   0.18–0.23 s warmed, with the longest stall of the window (UI Automation's own calls included) 0.10–0.12 s cold
   and 0.10–0.14 s warmed, against 0.49–0.58 s and 0.17–0.20 s while the open was still on the UI thread; the
@@ -244,8 +321,7 @@ Deliberate gaps, and what they cost:
   click waits on its pool thread: with the file locked the click handler returned in 0 ms and the window's longest
   stall was 48 ms (in-process, against 10.1 s with the open on the UI thread), while the run itself starts only
   once the wait is over, without a session. The session close and a crash still wait on the thread they run on:
-  the window freezes at the end of a run, and a crash waits that long to leave its row. The board refresh does
-  not wait, because the file is in WAL mode and a read is not blocked by another connection's write. The data writers
+  the window freezes at the end of a run, and a crash waits that long to leave its row. The data writers
   wait the same way. The wait is per blocked write, not per run: every logged warning and the session close wait
   it again. The constant is never 0, which waits without limit.
 - A crash leaves no row when it comes before `OnStartup` has registered the handler (`App.InitializeComponent`,
@@ -257,8 +333,8 @@ Deliberate gaps, and what they cost:
   nothing is logged because there is no logger yet. The Windows Application event log keeps its own entry for an
   unhandled exception (.NET Runtime 1026, seen for each of the three injected ones).
 - Cancel and closing the window both cancel the run in flight, and `FunctionalityRunner` logs that as the information
-  line `Canceled`, which is not stored. Closing the window then waits for the whole run — the session close and the board
-  refresh included, and a run whose session is still being opened — for `ShutdownTimeout` (5 s) and logs
+  line `Canceled`, which is not stored. Closing the window then waits for the whole run — the session close included, and
+  a run whose session is still being opened — for `ShutdownTimeout` (5 s) and logs
   `Tasks shut down correctly`; a run still going after that is given up on (`Error while closing the window`) and
   its session keeps `FinishedAt` `NULL`. A request that exceeds `HttpClient.Timeout` (60 s, the retry waits included)
   also surfaces as `TaskCanceledException`, but the run's own token is not cancelled then, so it is an `Error`
@@ -280,7 +356,9 @@ TidalApiClient → TidalRetryHandler → TidalAuthHandler → the network
   connect, an answer cut off before its headers) is sent again the same way, with the exponential wait (2, 4 and
   8 s at four attempts, so about 14 s of outage is covered); a `POST` or `DELETE` never is, because it may already
   have been carried out. Anything else it hands straight back. Every attempt and wait shares the 60 s
-  `HttpClient.Timeout`, and a body cut off after the headers is read outside the handler, so it is not retried.
+  `HttpClient.Timeout`, and a body cut off after the headers is read outside the handler, so it is not retried. A retry
+  is logged as a warning, except after a `429`: Tidal answers dozens of requests in every run with one, so it is a
+  `Debug` line, which the app's filter drops.
 - `TidalApiClient` is left with one job: send, and turn the answer into a `TidalApiDocument` or a
   `TidalApiException`.
 - Retry sits **outside** auth so every attempt re-runs the token check. `TidalAuthService` therefore needs
@@ -302,6 +380,9 @@ The clients are built per run by `TidalApiClientFactory`, which asks `IHttpClien
   a property, per call.
 - **Comments only where they explain a non-obvious "why".** No narrating what the code already says.
 - English identifiers, English log messages.
+- **Every word of a test name starts with a capital letter**, joined by underscores:
+  `The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not`.
+- An entity property is `init` unless something changes it on a stored row, then it is `set`.
 - **Pass the exception to the logger, never repeat its `{Message}`** — `AppLoggerProvider` appends the reason (see
   **Logging**), so a template that ends in a reason reads twice or, worse, names the useless outer message. Write the
   template so that a `: reason` after it reads naturally.
@@ -338,8 +419,7 @@ services, and its console lifetime has no place in a window.
 ```
 General            -> GeneralSettings          (MainDataDirectory)
 Integrations:Tidal -> TidalSettings            (ClientId, ClientSecret, Scopes, RedirectUri, TokenCacheFile, CountryCode)
-Functionalities:Sync_Playlists -> SyncPlaylistsSettings  (IgnoredPlaylists, DiagnosticMode, CreateCombinedPlaylist; in MuSync.Integrations.Tidal)
-Functionalities:Sync_Collection -> SyncCollectionSettings (RemoveFromTidalCollection, same project)
+Functionalities:Sync_Playlists -> SyncPlaylistsSettings  (IgnoredPlaylists; in MuSync.Integrations.Tidal)
 ```
 
 Adding a setting class: implement `ISettings` (static `SectionName`; implement `Validate()` only when a value is
@@ -351,22 +431,21 @@ and is gitignored.
 
 `AddSettings` binds with `ErrorOnUnknownConfiguration`: a key in a bound section that its class has no property
 for — in `appsettings.json`, `appsettings.local.json` or a `MUSYNC_` variable — makes the read of that class throw,
-naming the key and the class but not the file. Sync collection reads `RemoveFromTidalCollection` on its first line,
-so a mistyped override meant to turn it off stops the run before any request instead of leaving the tracked `true`
-in force. An unknown key under `General` fails the read `DatabaseService` makes at every open, so it blocks every
+naming the key and the class but not the file. The removed `CreateCombinedPlaylist` and `DiagnosticMode` are such keys
+now: left in a local file, either stops Playlists.
+An unknown key under `General` fails the read `DatabaseService` makes at every open, so it blocks every
 run that touches the database until it is fixed. **A mistyped section name is still ignored silently**:
-`Functionalities:Sync_Colection` is not a section of any class, so nothing checks what is under it.
+`Functionalities:Sync_Playlist` is not a section of any class, so nothing checks what is under it. The same goes for
+the removed `Functionalities:Sync_Collection`: left in a local file, it changes nothing.
 
-`RemoveFromTidalCollection` is the one setting that makes the app change the user's Tidal collection, which it
-otherwise only reads. The class default is off, but the tracked `appsettings.json` ships it `true`, with
-`collection.write` already in `Integrations:Tidal:Scopes`: once a `ClientId` is filled in and the sign-in grants
-that scope (a new scope forces a new sign-in, and the app has to have it enabled at developer.tidal.com), the
-collection is emptied after every import unless `appsettings.local.json` overrides the flag to `false`. Sync
-collection checks the granted scope before it reads anything and stops with a message when the token lacks it, so a
-missing scope never leaves a finished import and a bare `403`. The first run with it on removes everything the
-collection holds at that moment, after storing it. It also changes what Sync collection does with a release that is already stored: with
-the flag on that release is overwritten with Tidal's current data, because the database is where it lives from
-now on; with the flag off a stored row is never touched.
+Emptying the Tidal collection is neither a setting nor an option: the Collection sync does it after every successful save,
+and it is the one thing that makes the app change that collection. It needs `collection.write`, which
+is in the tracked `Integrations:Tidal:Scopes` (a new scope forces a new sign-in, and the app has to have it enabled at
+developer.tidal.com). The
+Collection sync checks the granted scope before it reads anything and stops with a message when the token lacks it, so a
+missing scope never leaves a finished import and a bare `403`. A run removes everything it has just read and stored. A
+release that was stored before is overwritten with Tidal's current data, because the database is where it lives from
+now on.
 
 The database is `AppConstants.Database.FileName` in `MainDataDirectory` — see **Database** below. The log lives
 in it too (see **Logging**); there is no `log.txt` any more, and an old one in the data directory is just a
@@ -438,30 +517,29 @@ link from a release to the artists: the `TidalId` of every artist Tidal credits 
 key on purpose: a release also names artists the user does not follow, so there is often no `Tidal_Artists` row
 to point at. The cost is that finding a release by artist is a string match, not a join.
 
-**Sync collection never deletes a Tidal row.** A release that leaves the Tidal collection — unliked by hand or
-by `RemoveFromTidalCollection` — stays in the database, because moving it here is the point, and its
-`TidalId` is what later features match on. It adds new releases and, only when `RemoveFromTidalCollection` is
-on, overwrites a release it already stores (matched on `TidalId`, general row included); with the flag off a
-stored row keeps what it was first written with. A row stored before `TidalArtists` existed has it empty until
-it is overwritten that way or deleted and imported again — which, with the flag on, works only for a release still
-in Tidal's collection, and the removal takes releases out of it after every import. Copy `MuSync.db` first (see the
+**The Collection sync never deletes a Tidal row.** A release that leaves the Tidal collection — unliked by hand or
+removed by the sync itself — stays in the database, because moving it here is the point, and its
+`TidalId` is what later features match on. It adds new releases and overwrites a release it already stores (matched on
+`TidalId`, general row included). A row stored before `TidalArtists` existed has it empty until
+it is overwritten that way or deleted and imported again — which works only for a release still
+in Tidal's collection, and the removal takes releases out of it. Copy `MuSync.db` first (see the
 backup below).
 
 `Music_Discographies` / `Tidal_Discographies` track, per followed artist, whether the user has gone through the
 artist's whole discography. The general row only points at the `MusicArtist`; the Tidal row adds `IsChecked` (set by
-hand with *Check-in discography*) and `IsUpdated` (`null` until the first check, then whether the artist has a
+hand in a view the app no longer has; nothing sets it until a view of the catalogue does) and `IsUpdated` (`null` until
+the first check, then whether the artist has a
 release — album, EP or single, no recognized compilation, streamable in `CountryCode` — that is missing from
-the collection saved in the database). A *Sync discography* run creates the missing rows for every
-`Tidal_Artists` row and fetches only the checked artists, whatever their `IsUpdated`; double-clicking an
-*Updated* row re-checks that one artist.
+the collection saved in the database). The Discography sync creates the missing rows for every
+`Tidal_Artists` row and checks every artist, whatever the two flags say, without touching `IsChecked`.
 
-"Saved" means a `Tidal_Releases` row, not an entry in Tidal's collection: with `RemoveFromTidalCollection` on,
-Tidal's collection is emptied after every import, so only the database still knows what the user has. The price
-is that a release liked in Tidal counts as missing until *Sync collection* has stored it, and that an empty
-`Tidal_Releases` makes every release of every checked artist missing — the reader logs a warning then.
+"Saved" means a `Tidal_Releases` row, not an entry in Tidal's collection: the Collection sync
+empties Tidal's collection after the import, so only the database still knows what the user has. The price
+is that a release liked in Tidal counts as missing until the Collection sync has stored it, and that an empty
+`Tidal_Releases` makes every release of every artist missing — the reader logs a warning then.
 
-**With `RemoveFromTidalCollection` on, `MuSync.db` is the only copy** of what the collection held, and of the
-`IsChecked` flags typed in by hand; with or without the flag it is the only copy of the playlist backup and its
+**After a Collection sync `MuSync.db` is the only copy** of what the collection held. It is also the only copy of the
+`IsChecked` flags typed in by hand and of the playlist backup and its
 history; nothing backs it up. The tracked `appsettings.json` sets `MainDataDirectory` to
 `D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache`, inside this working tree, and `.gitignore` lists `MuSync-Cache/`, so
 `git clean -fdx` or deleting the repository folder erases it; a worktree or a clone elsewhere does not, and its
@@ -483,10 +561,10 @@ python -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect
 
 `MainDataDirectory` is used exactly as written: `%LOCALAPPDATA%` is not expanded, it makes a folder of that name
 under the working directory with an empty `MuSync.db` in it. If the data ever moves, move the whole folder, write the
-new path out in full in `appsettings.local.json`, rebuild so that file reaches `bin`, and take `Created the database`
-in the first run's box as the sign the path is wrong.
+new path out in full in `appsettings.local.json`, rebuild so that file reaches `bin`, and take a first run that reports
+every playlist as new as the sign the path is wrong.
 
-`Music_Playlists` / `Tidal_Playlists` and `Music_Songs` / `Tidal_Songs` follow the same split, and are the *Sync playlists*
+`Music_Playlists` / `Tidal_Playlists` and `Music_Songs` / `Tidal_Songs` follow the same split, and are the playlist
 backup. A playlist is its name; Tidal's view of it is `Tidal_Playlists` (`TidalId`, description, type, access type, dates,
 url, `DeletedAt`). A song is title, artists, album and duration; `Tidal_Songs` adds `TidalId` and `ResourceType` (a track
 id and a video id are separate number spaces, so the pair is unique), version, ISRC, explicit, bpm, key, tags, copyright,
@@ -494,7 +572,7 @@ popularity and url. `Music_PlaylistSongs` joins them, one row per occurrence wit
 current content and the only thing the next run diffs against. `MuSync-All` is a `Music_Playlists` row with no Tidal row: its
 `Music_PlaylistSongs` are the distinct items Tidal accepted into the last recorded build, and its history is `SongAdded` /
 `SongDeleted` plus `Combined` / `CombinedSkipped`, written only when a build differs from the previous one (its Tidal id
-changes on every rebuild and is never a difference). `App_Synchronizations` is the header of a committed Sync playlists run
+changes on every rebuild and is never a difference). `App_Synchronizations` is the header of a committed Playlists sync
 (one column, `FetchedAt`; it exists only for a run whose backup committed) and `Music_Histories` is its log, one row per
 change, the way `Tidal_Sessions` is the log of `Music_Sessions`. A change is split like everything else: `Music_Histories`
 holds what happened and where (its synchronization, its playlist, the song when it concerns one, the `Type`) and
@@ -535,9 +613,9 @@ Deliberate gaps of the playlist backup, and what they cost:
 - **A reorder is one value-less `PlaylistModified` (`Field = Order`).** The previous order is not kept; membership at an
   earlier run can be replayed from the history, order cannot. `MuSync-All` has no `Order` row: its order is derived.
 - **The first run is a baseline**: every playlist `PlaylistAdded` and every occurrence `SongAdded` (about 2.9k rows,
-  about 5.9k with the combined playlist on). The old JSON snapshots are not imported, so the history starts with the first
-  database run. A query for real additions excludes playlists added in the same synchronization and, with the combined
-  playlist on, `MuSync-All`, whose additions repeat those of the playlists that feed it. Even then a new playlist whose
+  about 5.9k with the combined playlist). The old JSON snapshots are not imported, so the history starts with the first
+  database run. A query for real additions excludes playlists added in the same synchronization and `MuSync-All`, whose
+  additions repeat those of the playlists that feed it. Even then a new playlist whose
   read failed (or a stored one that was ignored and is not any more) gets its `SongAdded` rows in a later run, without a
   `PlaylistAdded` beside them, and they read as real additions.
 - **The header is lean**: no Tidal user id, no totals, no link to `Music_Sessions` (the warnings of a run are found by time
@@ -545,7 +623,7 @@ Deliberate gaps of the playlist backup, and what they cost:
 - **The combined playlist's history is the difference between builds, not a log of builds**, and it is written in a
   second transaction after the Tidal calls: an error or cancel inside the rebuild leaves Tidal changed and no row, and
   the next successful build writes the net difference. A rebuild identical to the last one is invisible, and so is a
-  build Tidal refused as a whole (the previous `MuSync-All` stays; the refusals are warnings in `Tidal_Sessions`).
+  build Tidal refused as a whole (the previous `MuSync-All` stays; a warning in `Tidal_Sessions` says so).
   `MuSync-All` roughly doubles the content and the baseline, and repeats every `SongAdded` / `SongDeleted` of the
   playlists that feed it.
 - **The build uses whatever the reader returned, a failed read included.** A playlist whose songs could not be read
@@ -553,11 +631,12 @@ Deliberate gaps of the playlist backup, and what they cost:
   `SongDeleted`, and `SongAdded` after the next good read: hundreds of rows for one transient failure of a large
   playlist. If every playlist fails to read, there is nothing to keep-previous on (that guard needs candidates), the
   previous `MuSync-All` is deleted and an empty one is built, with a `SongDeleted` per song. The history is true to Tidal,
-  the cause is a failed read; the old pipeline rebuilt the same way. A guard that skips the rebuild when any read failed
-  is still an open decision.
+  the cause is a failed read; the old pipeline rebuilt the same way. The first 15 synchronizations logged no such read.
+  Every run builds the playlist by design, so skipping the rebuild is no way out; taking the stored songs of a playlist
+  that could not be read would be one, and is an open decision.
 - **`CombinedSkipped` compares songs, not reasons**, and the rows of the latest `Combined` are the baseline of the next
-  comparison, so deleting them by hand makes the next build look changed once. A song the catalogue dropped is visible
-  only through these rows, and only with `CreateCombinedPlaylist` on.
+  comparison, so deleting them by hand makes the next build look changed once. In the database a song the catalogue
+  dropped is visible only through these rows; the log of every run names it.
 - **A playlist that left Tidal keeps its songs** and gets one `PlaylistDeleted`, no `SongDeleted` per song: every reader of
   "what is on Tidal now" filters `DeletedAt IS NULL`. **An ignored playlist is frozen, silently**: not refreshed, not
   deleted, no row; un-ignoring it catches up in one run, attributed to that run.
@@ -602,12 +681,12 @@ the API model (`TidalMusicArtist.Popularity`).
 - **`EnsureCreated` never alters an existing schema.** Adding a column to an entity leaves the old table
   in place and every query on the new column fails with `no such column`. There are no migrations and no
   `dotnet-ef`: with the app closed, delete the `.db` and let the next run write it again (connection
-  pooling holds the file handle for as long as the process lives). With `RemoveFromTidalCollection` on that loses
-  the collection for good, because Tidal's copy was emptied after each import, so copy `MuSync.db` first (see the
+  pooling holds the file handle for as long as the process lives). After a Collection sync that loses
+  the collection for good, because Tidal's copy was emptied, so copy `MuSync.db` first (see the
   backup above). A *new table* does not need that:
   `context.Database.GenerateCreateScript()` prints the DDL, and running the statements of the new tables
-  against the closed file keeps everything already stored (the `IsChecked` flags are typed in by hand, and with
-  the flag on the releases cannot be fetched again; the rest can be). Without either, the first query fails with
+  against the closed file keeps everything already stored (the `IsChecked` flags are typed in by hand, and
+  releases removed from Tidal cannot be fetched again; the rest can be). Without either, the first query fails with
   `no such table` — for the log tables, a run says `Cannot open a session ... no such table: Music_Sessions` in its box
   and saves nothing. A new *column* is one `ALTER TABLE ... ADD COLUMN` (a `NOT NULL` one needs a `DEFAULT`); a
   column the model no longer maps can stay
@@ -615,11 +694,11 @@ the API model (`TidalMusicArtist.Popularity`).
   is those two plus an `UPDATE` in between — write it as a script and run it on a copy of the `.db` first.
 - **The table names changed once; `docs/sql/rename-tables.py` moves an existing file to them.** The prefixes (see above)
   and the split of `Tidal_Histories` into `Music_Histories` and a new `Tidal_Histories` do not reach a file `EnsureCreated`
-  has already made. Until the script has been run, Sync playlists stops in its preflight, before any request, and names
-  the script; the other runs fail with a bare `no such table: Music_...` at their first query that touches a prefixed
-  table (Sync collection after it has read the whole Tidal collection, followed artists and discography only when they
+  has already made. Until the script has been run, Playlists stops in its preflight, before any request, and names
+  the script; the other syncs fail with a bare `no such table: Music_...` at their first query that touches a prefixed
+  table (Collection after it has read the whole Tidal collection, Artists and Discography only when they
   have something to write there; otherwise they run on the `Tidal_` tables, which kept their names, and the script
-  carries those rows over). Nothing is written by a run that fails. With the app closed:
+  carries those rows over). Nothing is written by a sync that fails. With the app closed:
 
   ```powershell
   python D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\docs\sql\rename-tables.py D:\Programowanie\Repozytoria\GitHub_karol.janeczko@outlook.com\MuSync\MuSync-Cache\MuSync.db
@@ -674,10 +753,16 @@ deletes the directory when the class is done; it builds `DatabaseService` from a
 reads `appsettings.json`, so it cannot reach `MuSync-Cache` (a run leaves the file's hash and time as they were,
 checked). `DatabaseFundamentalsTests` covers the ground the rest stands on: where the file goes, every table of the
 model and its prefix, UTC timestamps, the database's own cascade, a session row opened and closed by `LogService`, the
-playlist backup's baseline with one `Tidal_Histories` row per change and nothing for an unchanged library, and a
+playlist backup's baseline with one `Tidal_Histories` row per change and nothing for an unchanged library, its summary
+with the songs that left and joined, and a
 combined build Tidal refused as a whole recording nothing. Two deliberate breakages (the cascade turned to `Restrict`,
-the early return of a refused build removed) each failed their test. Add a test class per subject rather than growing
-this one.
+the early return of a refused build removed) each failed their test. `SynchronizationTests` covers the run as a whole: the
+selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
+of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
+the save), the combined playlist being rebuilt in every run with its size, its difference and the refused songs in the
+log, the summary of a save surviving an error in the step after it, and the discography sync covering every artist,
+checked or not, and listing at most the ten newest releases each of them misses. Add a test class per subject; every word
+of a test name starts with a capital letter.
 
 What else works well here:
 
@@ -687,16 +772,16 @@ What else works well here:
   `TokenCacheFile` as a rooted path: a relative name is looked up under `%LOCALAPPDATA%\MuSync`, a missing file
   means a sign-in, and a harness then waits five minutes with the user's browser open on the login page.
   Reflection reaches private statics (`MapTrack`, `IsUnplayable`) so the real code path is what gets tested.
-  Never point a harness at the user's `appsettings.json` with the flag on (the tracked one ships it `true`)
-  without overriding it to `false` (or without a guard that refuses anything but `GET`): it would remove their
-  collection. The working tree's own `bin` is no safe place either, because the build copies
+  Never point a harness at the user's token with Collection selected, unless a guard refuses
+  anything but `GET`: it would remove their collection.
+  The working tree's own `bin` is no safe place either, because the build copies
   `appsettings.local.json` next to the exe; build and run from a `git archive` copy, which holds the tracked file
   only (no `ClientId`, but the tracked `MainDataDirectory`, so override that too).
 - **WPF** — launch the exe and drive it through UI Automation (`System.Windows.Automation`); capture the
   window alone with `PrintWindow(hwnd, hdc, 2)`. Never screen-scrape the desktop: it catches whatever the
   user has open. Point the exe at a scratch data directory with `MUSYNC_General__MainDataDirectory`. To make
-  Sync collection fail before any request, set `MUSYNC_Functionalities__Sync_Collection__RemoveFromTidalCollection`
-  to `true`, give `MUSYNC_Integrations__Tidal__TokenCacheFile` as a rooted path to a fake, unexpired token whose
+  Collection fail before any request, give
+  `MUSYNC_Integrations__Tidal__TokenCacheFile` as a rooted path to a fake, unexpired token whose
   `scope` lacks `collection.write`, and set `MUSYNC_Integrations__Tidal__Scopes` to what that token holds. A copy
   built from `git archive` has no `ClientId` and stops earlier, on the settings validation, so give it a placeholder
   one in `MUSYNC_Integrations__Tidal__ClientId`.
@@ -720,11 +805,11 @@ What else works well here:
   per-instance `SolidColorBrush`es inside the `ControlTemplate` precisely so the storyboards can run.
 - **An element set as a button's `Content` misses the hover inversion.** The storyboards animate
   `TextElement.Foreground` on the template's `Border`, and a `TextBlock` supplied as `Content` inherits from the
-  `Button` instead, so its label stays black on the black fill. Give the button string content; `RowActionButtonStyle`
-  wraps and centres it through a `ContentTemplate`, whose `TextBlock` does inherit from the `Border`.
+  `Button` instead, so its label stays black on the black fill. Give the button string content; to wrap or centre it,
+  use a `ContentTemplate`, whose `TextBlock` does inherit from the `Border`.
 - **The one `SnapsToDevicePixels` is on `AppWindowStyle`, and it is not dead weight.** It inherits to everything in the
-  window. Without it, at 125% DPI, the pressed button's 1 px border and the sidebar rules blur during the slide, though
-  `UseLayoutRounding` stays on.
+  window. Without it, at 125% DPI, the pressed button's 1 px border blurs while it moves, though `UseLayoutRounding`
+  stays on.
 - **A window moved from 125% to a 100% monitor keeps faint grey on its 1 px `Border` strokes** (#202020 and #404040
   instead of black), and a resize does not clear it. A plain `Border` in an empty window does the same; a window
   created on the 100% monitor, and the move back to 125%, are pure. It is WPF's layout rounding after a per-monitor DPI

@@ -9,12 +9,12 @@ namespace MuSync.Core.Entities.Music.Histories;
 [Table("Music_Histories")]
 public sealed class MusicHistory
 {
-    public int Id { get; set; }
-    public int SynchronizationId { get; set; }
-    public Synchronization Synchronization { get; set; } = null!;
-    public int PlaylistId { get; set; }
-    public MusicPlaylist Playlist { get; set; } = null!;
-    public int? SongId { get; set; }
-    public MusicSong? Song { get; set; }
-    public MusicHistoryType Type { get; set; }
+    public int Id { get; init; }
+    public int SynchronizationId { get; init; }
+    public Synchronization Synchronization { get; init; } = null!;
+    public int PlaylistId { get; init; }
+    public MusicPlaylist Playlist { get; init; } = null!;
+    public int? SongId { get; init; }
+    public MusicSong? Song { get; init; }
+    public MusicHistoryType Type { get; init; }
 }

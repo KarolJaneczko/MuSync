@@ -6,7 +6,7 @@ namespace MuSync.Core.Entities.Music.Discographies;
 [Table("Music_Discographies")]
 public sealed class MusicDiscography
 {
-    public int Id { get; set; }
-    public int ArtistId { get; set; }
-    public MusicArtist Artist { get; set; } = null!;
+    public int Id { get; init; }
+    public int ArtistId { get; init; }
+    public MusicArtist Artist { get; init; } = null!;
 }

@@ -7,6 +7,7 @@ using MuSync.Integrations.Tidal.Services.Auth;
 using MuSync.Integrations.Tidal.Services.Collection;
 using MuSync.Integrations.Tidal.Services.Discographies;
 using MuSync.Integrations.Tidal.Services.Playlists;
+using MuSync.Integrations.Tidal.Services.Syncing;
 using MuSync.Shared.Extensions;
 using MuSync.Shared.Functionalities;
 
@@ -20,7 +21,6 @@ public static class ServiceCollectionExtensions
     {
         services.AddSettings<TidalSettings>();
         services.AddSettings<SyncPlaylistsSettings>();
-        services.AddSettings<SyncCollectionSettings>();
 
         services.AddHttpClient(TidalConstants.AuthHttpClientName, client => client.Timeout = HttpTimeout);
         services.AddSingleton<TidalAuthService>();
@@ -34,9 +34,10 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<TidalApiClientFactory>();
 
-        services.AddSingleton<IFunctionality, TidalPlaylistsSyncService>();
-        services.AddSingleton<IFunctionality, TidalArtistsSyncService>();
-        services.AddSingleton<IFunctionality, TidalDiscographySyncService>();
-        services.AddSingleton<IFunctionality, TidalCollectionSyncService>();
+        services.AddSingleton<TidalPlaylistsSyncService>();
+        services.AddSingleton<TidalArtistsSyncService>();
+        services.AddSingleton<TidalDiscographySyncService>();
+        services.AddSingleton<TidalCollectionSyncService>();
+        services.AddSingleton<IFunctionality, TidalSyncService>();
     }
 }

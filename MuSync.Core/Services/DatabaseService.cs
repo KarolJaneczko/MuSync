@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MuSync.Core.Contexts;
 using MuSync.Shared.Configuration;
@@ -10,8 +9,7 @@ using MuSync.Shared.Constants;
 namespace MuSync.Core.Services;
 
 public sealed class DatabaseService(
-    IOptions<GeneralSettings> generalSettings,
-    ILogger<DatabaseService> logger)
+    IOptions<GeneralSettings> generalSettings)
 {
     /// <summary>
     /// Creates the database file and its schema when they are missing, and returns a context the
@@ -25,15 +23,11 @@ public sealed class DatabaseService(
     /// </remarks>
     public async Task<MuSyncDbContext> OpenAsync(CancellationToken cancellationToken)
     {
-        var context = CreateContext(out var path);
+        var context = CreateContext();
 
         try
         {
-            if (await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false))
-            {
-                logger.LogInformation("Created the database {DatabasePath}", path);
-            }
-
+            await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
             return context;
         }
         catch
@@ -49,15 +43,11 @@ public sealed class DatabaseService(
     /// </summary>
     public MuSyncDbContext Open()
     {
-        var context = CreateContext(out var path);
+        var context = CreateContext();
 
         try
         {
-            if (context.Database.EnsureCreated())
-            {
-                logger.LogInformation("Created the database {DatabasePath}", path);
-            }
-
+            context.Database.EnsureCreated();
             return context;
         }
         catch
@@ -71,7 +61,7 @@ public sealed class DatabaseService(
     /// Pays EF Core's first-use cost on a private in-memory database by running the session path of <see cref="LogService"/>,
     /// so a Run click does not pay it on the UI thread.
     /// </summary>
-    public async Task WarmUpAsync()
+    public static async Task WarmUpAsync()
     {
         try
         {
@@ -93,9 +83,9 @@ public sealed class DatabaseService(
         }
     }
 
-    private MuSyncDbContext CreateContext(out string path)
+    private MuSyncDbContext CreateContext()
     {
-        path = Path.Combine(generalSettings.Value.MainDataDirectory, AppConstants.Database.FileName);
+        var path = Path.Combine(generalSettings.Value.MainDataDirectory, AppConstants.Database.FileName);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         return new MuSyncDbContext(new DbContextOptionsBuilder<MuSyncDbContext>()

@@ -6,7 +6,7 @@ namespace MuSync.Core.Entities.Music.Releases;
 [Table("Music_Releases")]
 public sealed class MusicRelease
 {
-    public int Id { get; set; }
+    public int Id { get; init; }
     public string Title { get; set; } = string.Empty;
     public string Artists { get; set; } = string.Empty;
     public MusicReleaseType? ReleaseType { get; set; }

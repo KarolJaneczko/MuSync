@@ -29,8 +29,6 @@ public sealed class TidalCombinedPlaylistWriter(
         var rejected = await AddItemsAsync(created, candidates, cancellationToken).ConfigureAwait(false);
         var added = candidates.Count - rejected.Count;
 
-        logger.LogInformation("Built \"{PlaylistName}\" with {AddedCount} of {ItemCount} items", name, added, distinct.Count);
-
         List<(string Type, string Id, string Reason)> skipped =
         [
             .. unplayable.Select(song => (song.Type, song.Id, UnplayableReason)),
@@ -51,8 +49,6 @@ public sealed class TidalCombinedPlaylistWriter(
                     TidalApiQuery.Path(TidalConstants.ApiPaths.PlaylistFormat, playlistId),
                     cancellationToken)
                 .ConfigureAwait(false);
-
-            logger.LogInformation("Removed the previous \"{PlaylistName}\" ({PlaylistId})", name, playlistId);
         }
 
         var rejectedKeys = rejected.Select(item => (item.Song.Type, item.Song.Id)).ToHashSet();
@@ -171,12 +167,6 @@ public sealed class TidalCombinedPlaylistWriter(
         }
 
         var skippedKeys = skipped.Select(item => item.SelfKey).ToHashSet(StringComparer.Ordinal);
-
-        logger.LogWarning(
-            "Tidal skipped {SkippedCount} of {ItemCount} items as {Reason}",
-            skipped.Count,
-            chunk.Length,
-            TidalConstants.SkipReasons.NotFound);
 
         return
         [
