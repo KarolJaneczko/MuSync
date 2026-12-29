@@ -320,7 +320,12 @@ public sealed class TidalPlaylistsWriter(
         var skippedChanged = !(await GetLastSkippedSongIdsAsync(database, playlist, created, cancellationToken).ConfigureAwait(false))
             .SetEquals(skipped.Select(item => item.Song.SongId));
 
-        var lines = DescribeSongs(playlist.Name, created ? null : stored.Count, result.Placed.Count, changes);
+        // The build is in random order, so its lines are sorted: the same songs read the same in every log.
+        var lines = DescribeSongs(playlist.Name, created ? null : stored.Count, result.Placed.Count, changes with
+        {
+            Added = [.. changes.Added.OrderBy(Describe, StringComparer.OrdinalIgnoreCase)],
+            Removed = [.. changes.Removed.OrderBy(Describe, StringComparer.OrdinalIgnoreCase)],
+        });
 
         if (lines.Count == 0)
         {
@@ -330,14 +335,14 @@ public sealed class TidalPlaylistsWriter(
         if (skipped.Count > 0)
         {
             lines[0] += $", {skipped.Count} refused by Tidal";
-            lines.AddRange(skipped.Select(item => $"    ! {Describe(item.Song.Song)}"));
+            lines.AddRange(skipped.Select(item => $"    ! {Describe(item.Song.Song)}").Order());
         }
 
         var summary = string.Join(Environment.NewLine, lines);
 
         if (!created && changes.Added.Count + changes.Removed.Count == 0 && !skippedChanged)
         {
-            // Positions of the kept items are refreshed silently; EF writes nothing when none moved.
+            // Positions of the kept items are refreshed silently: every build has a random order of its own.
             await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
             return summary;

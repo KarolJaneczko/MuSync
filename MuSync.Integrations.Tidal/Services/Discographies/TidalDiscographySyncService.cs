@@ -35,32 +35,22 @@ public sealed class TidalDiscographySyncService(
 
         await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
 
-        var counts = $"{results.Count} of {artists.Count} artists compared with Tidal, "
-                     + $"{results.Count(result => result.Missing.Count > 0)} with releases not checked yet";
+        var behind = results
+            .Where(result => result.Missing.Count > 0)
+            .OrderBy(result => result.Artist, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
 
-        return string.Join(
-            Environment.NewLine,
-            [counts, .. results.OrderBy(result => result.Artist, StringComparer.CurrentCultureIgnoreCase).SelectMany(Describe)]);
+        var counts = $"{results.Count} of {artists.Count} artists compared with Tidal, {behind.Count} with releases not checked yet";
+
+        return string.Join(Environment.NewLine, [counts, .. behind.SelectMany(Describe)]);
     }
 
-    private static List<string> Describe(TidalDiscographyResult result)
+    private static IEnumerable<string> Describe(TidalDiscographyResult result)
     {
-        if (result.Missing.Count == 0)
-        {
-            return [$"  {result.Artist}: OK"];
-        }
+        var count = $"  {result.Artist}: {result.Missing.Count} not checked yet";
 
-        List<string> lines =
-        [
-            $"  {result.Artist}: {result.Missing.Count} not checked yet",
-            .. result.Missing.Take(ListedReleases).Select(release => $"    {release}"),
-        ];
-
-        if (result.Missing.Count > ListedReleases)
-        {
-            lines.Add($"    ... more than {ListedReleases}, {result.Missing.Count - ListedReleases} not listed");
-        }
-
-        return lines;
+        return result.Missing.Count > ListedReleases
+            ? [count]
+            : [count, .. result.Missing.Select(release => $"    {release}")];
     }
 }

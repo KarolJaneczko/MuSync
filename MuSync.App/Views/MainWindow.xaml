@@ -34,7 +34,7 @@
 
                 <StackPanel Grid.Row="1" Margin="14">
                     <StackPanel.Resources>
-                        <Style TargetType="Button" BasedOn="{StaticResource SidebarButtonStyle}" />
+                        <Style TargetType="RadioButton" BasedOn="{StaticResource SidebarButtonStyle}" />
                     </StackPanel.Resources>
 
                     <TextBlock Text="MENU"

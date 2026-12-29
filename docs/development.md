@@ -80,7 +80,8 @@ view opens the database.
 
 A functionality implements `IFunctionality` (`Name` + `RunAsync`) and is registered in the container. `MainWindow` builds
 the sidebar from the registrations, in their order: one button right under MENU and one `FunctionalityView` per
-functionality. Adding one needs no XAML and no window change.
+functionality. Adding one needs no XAML and no window change. The buttons are radio buttons: the one whose view is shown
+stays filled until another is picked.
 
 A functionality's `Options` (none by default) are the check boxes under its name, each a `FunctionalityOption`: a name,
 the work it stands for, which returns the summary to log, and whether it is selected. They are disabled during a run, and
@@ -156,9 +157,9 @@ Flow of **Playlists**: `TidalPlaylistsSyncService` →
 `TidalLibraryReader` → `TidalPlaylistsWriter.WriteAsync` → `DatabaseService` (writes `MuSync.db`) →
 `TidalCombinedPlaylistWriter` → `TidalPlaylistsWriter.WriteCombinedAsync`.
 
-The combined playlist (`MuSync-All`) holds every song of the backed-up playlists once. Every Playlists run builds it
-anew, also when nothing changed, which takes about 40 s; a link to it works until the next run, because the new playlist
-has an id of its own.
+The combined playlist (`MuSync-All`) holds every song of the backed-up playlists once, in random order. Every Playlists
+run builds it anew, in another order, also when nothing changed, which takes about 40 s; a link to it works until the
+next run, because the new playlist has an id of its own.
 
 Flow of **Artists**: `TidalArtistsSyncService` →
 `TidalApiClient` → `TidalArtistsReader` → `TidalArtistsWriter` → `DatabaseService`
@@ -207,6 +208,7 @@ Warnings (a playlist that could not be read, a release without details) still co
 Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
 songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, what differs from its
 last recorded build, or `unchanged`, and the songs Tidal refused (`!`), in every run as long as a playlist holds them.
+Its songs are listed by artist and title, those of the other playlists in the order of the playlist.
 
 ```
 [Playlists] 58 listed, 1 new, 1 modified, 1 deleted; songs: 4 added, 1 removed (synchronization 120)
@@ -223,10 +225,10 @@ last recorded build, or `unchanged`, and the songs Tidal refused (`!`), in every
     + Artist - Another one
     + Artist - The first song of Chill
     + Artist - The second song of Chill
-    ! Artist - A song the catalogue dropped
     ! (unknown artist) - A song dropped before its first backup
-    ! Artist - A third one
     ! Artist - A fourth one
+    ! Artist - A song the catalogue dropped
+    ! Artist - A third one
 ```
 
 `modified` counts the stored playlists whose songs, order, name, description or access type changed. Only the songs get
@@ -235,23 +237,19 @@ lines of their own. The message itself is not stored; the history in the databas
 `(unknown artist)` is a song without artists in the database: Tidal names none for a song its catalogue has dropped, so
 one that was dropped before its first backup never had any (see [tidal-api.md](tidal-api.md)).
 
-The summary of Discography goes on with the result of every artist, ordered by name: `OK` when the database misses
-nothing, else the number of missing releases and the ten newest of them, with a last line when there are more:
+The summary of Discography goes on with the artists that have releases the database misses, ordered by name: how many,
+and, when there are at most ten, the releases themselves, the newest first:
 
 ```
 [Discography] 111 of 111 artists compared with Tidal, 48 with releases not checked yet
-  First artist: OK
-  Second artist: 2 not checked yet
+  First artist: 2 not checked yet
     2026-11-14  SINGLE  A new single
     2024-02-09  EP      An older EP
-  Third artist: 37 not checked yet
-    2026-12-04  ALBUM   The newest of them
-    (nine more)
-    ... more than 10, 27 not listed
+  Second artist: 37 not checked yet
 ```
 
 Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed, or lists
-without its details, is not compared: a warning names it, it has no line of its own, and its `IsUpdated` stays as it was.
+without its details, is not compared: a warning names it, and its `IsUpdated` stays as it was.
 
 What `LogService` keeps:
 
@@ -611,7 +609,7 @@ Deliberate gaps of the playlist backup, and what they cost:
   `Music_Histories` row has one, and a change a second integration records would carry its own table's row. The old and
   new text of a rename sits there too, though the name itself is general: one place for the values, not one per field.
 - **A reorder is one value-less `PlaylistModified` (`Field = Order`).** The previous order is not kept; membership at an
-  earlier run can be replayed from the history, order cannot. `MuSync-All` has no `Order` row: its order is derived.
+  earlier run can be replayed from the history, order cannot. `MuSync-All` has no `Order` row: its order is random.
 - **The first run is a baseline**: every playlist `PlaylistAdded` and every occurrence `SongAdded` (about 2.9k rows,
   about 5.9k with the combined playlist). The old JSON snapshots are not imported, so the history starts with the first
   database run. A query for real additions excludes playlists added in the same synchronization and `MuSync-All`, whose
@@ -760,9 +758,9 @@ the early return of a refused build removed) each failed their test. `Synchroniz
 selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
 of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
 the save), the combined playlist being rebuilt in every run with its size, its difference and the refused songs in the
-log, the summary of a save surviving an error in the step after it, and the discography sync covering every artist,
-checked or not, and listing at most the ten newest releases each of them misses. Add a test class per subject; every word
-of a test name starts with a capital letter.
+log, and in another random order that leaves no history row, the summary of a save surviving an error in the step after
+it, and the discography sync covering every artist, checked or not, and listing the releases of those that miss at most
+ten. Add a test class per subject; every word of a test name starts with a capital letter.
 
 What else works well here:
 
@@ -802,7 +800,8 @@ What else works well here:
   `MuSync.App/Resources/**`, cross-check that every key used is defined — the dictionary is currently
   closed (every key defined is used, every key used is defined).
 - **Brushes from the shared palette are frozen and cannot be animated.** `ButtonStyles.xaml` declares
-  per-instance `SolidColorBrush`es inside the `ControlTemplate` precisely so the storyboards can run.
+  per-instance `SolidColorBrush`es inside the `ControlTemplate` precisely so the storyboards can run. That is also why
+  the trigger of a selected menu button fills a layer of its own (`Fill`) and leaves the brushes of `Root` alone.
 - **An element set as a button's `Content` misses the hover inversion.** The storyboards animate
   `TextElement.Foreground` on the template's `Border`, and a `TextBlock` supplied as `Content` inherits from the
   `Button` instead, so its label stays black on the black fill. Give the button string content; to wrap or centre it,

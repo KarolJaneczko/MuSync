@@ -10,7 +10,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border Margin="2"
+                    <Border Margin="-4"
                             BorderBrush="{StaticResource InkBrush}"
                             BorderThickness="2" />
                 </ControlTemplate>
@@ -18,7 +18,7 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ActionButtonStyle" TargetType="Button">
+    <Style x:Key="ActionButtonStyle" TargetType="ButtonBase">
         <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisualStyle}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="16,10" />
@@ -27,7 +27,7 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="Root"
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <Border.Background>
@@ -43,9 +43,11 @@
                             <SolidColorBrush Color="{StaticResource InkColor}" />
                         </TextElement.Foreground>
 
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
+                        <Border x:Name="Fill">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
                     </Border>
 
                     <ControlTemplate.Triggers>
@@ -146,13 +148,20 @@
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
+
+                        <Trigger Property="ToggleButton.IsChecked" Value="True">
+                            <Setter Property="Cursor" Value="Arrow" />
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource InkBrush}" />
+                            <Setter TargetName="Fill" Property="TextElement.Foreground" Value="{StaticResource PaperBrush}" />
+                            <Setter TargetName="Fill" Property="TextElement.FontWeight" Value="Bold" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <Style x:Key="SidebarButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+    <Style x:Key="SidebarButtonStyle" TargetType="RadioButton" BasedOn="{StaticResource ActionButtonStyle}">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>

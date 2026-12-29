@@ -24,7 +24,7 @@ public sealed class TidalCombinedPlaylistWriter(
 
         var distinct = GetDistinctItems(library);
         var unplayable = distinct.Where(song => song.IsUnplayable).ToList();
-        var candidates = distinct.Where(song => !song.IsUnplayable).ToList();
+        var candidates = distinct.Where(song => !song.IsUnplayable).Shuffle().ToList();
 
         var rejected = await AddItemsAsync(created, candidates, cancellationToken).ConfigureAwait(false);
         var added = candidates.Count - rejected.Count;

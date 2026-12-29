@@ -46,8 +46,8 @@ public partial class MainWindow
 
             Register(view);
 
-            var button = new Button { Content = functionality.Name };
-            button.Click += (_, _) => ShowFunctionality(view);
+            var button = new RadioButton { Content = functionality.Name };
+            button.Checked += (_, _) => ShowFunctionality(view);
             MenuButtons.Children.Add(button);
         }
 
@@ -123,11 +123,6 @@ public partial class MainWindow
 
     private void ShowFunctionality(UIElement view)
     {
-        if (ReferenceEquals(FunctionalityHost.Content, view))
-        {
-            return;
-        }
-
         FunctionalityHost.Content = view;
 
         PlaceholderTextBlock.FadeOut();

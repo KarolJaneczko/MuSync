@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using MuSync.Core.Entities.Music.Artists;
 using MuSync.Core.Entities.Music.Discographies;
 using MuSync.Core.Entities.Music.Releases;
+using MuSync.Core.Enums;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Constants;
 using MuSync.Integrations.Tidal.Extensions;
@@ -146,15 +147,15 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
                 $"  {combined}: 3 -> 3 songs, 2 refused by Tidal",
                 "    - Band - First",
                 "    + Band - Third",
-                "    ! Band - Refused",
                 "    ! (unknown artist) - Dropped",
+                "    ! Band - Refused",
             ],
             await RunWithRockAsync("Shared", "Third", "Refused", "Dropped"));
         Assert.Equal(
             [
                 $"  {combined}: 3 songs, unchanged, 2 refused by Tidal",
-                "    ! Band - Refused",
                 "    ! (unknown artist) - Dropped",
+                "    ! Band - Refused",
             ],
             await RunWithRockAsync("Shared", "Third", "Refused", "Dropped"));
 
@@ -172,6 +173,60 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
             return Assert.Single(log).Split(Environment.NewLine).SkipWhile(line => !line.Contains(combined));
         }
+    }
+
+    [Fact]
+    public async Task The_Combined_Playlist_Gets_A_New_Random_Order_In_Every_Run_And_Its_Log_Stays_Sorted()
+    {
+        const string combined = TidalConstants.GeneratedPlaylists.CombinedName;
+        var songs = Enumerable.Range(1, 130).Select(number => $"Song {number}").ToArray();
+        var (left, kept, joined, refused) = (songs[..10], songs[10..110], songs[110..120], songs[120..]);
+
+        var tidal = new FakeTidal();
+        tidal.Answers["/v2/userCollectionPlaylists/me/relationships/items"] = Document("playlists", "name", "Rock");
+        tidal.Answers["/v2/playlists"] = Document("playlists", "name", "Built");
+        tidal.Answers["/v2/playlists/Built/relationships/items"] = JsonSerializer.Serialize(new
+        {
+            meta = new { skipped = refused.Select(song => new { id = song, type = "tracks", reason = "NOT_FOUND" }) },
+        });
+
+        await using var services = CreateServices(out var log, tidal);
+        var synchronization = SelectOnly(services, "Playlists");
+
+        var first = await RunWithRockAsync([.. left, .. kept, .. refused]);
+        var second = await RunWithRockAsync([.. left, .. kept, .. refused]);
+        Assert.NotEqual(first, second);
+
+        await RunWithRockAsync([.. kept, .. joined, .. refused]);
+        Assert.Equal(
+            [$"  {combined}: 110 -> 110 songs, 10 refused by Tidal", .. Lines('-', left), .. Lines('+', joined), .. Lines('!', refused)],
+            log[^1].Split(Environment.NewLine).SkipWhile(line => !line.Contains(combined)));
+
+        async Task<List<string>> RunWithRockAsync(string[] titles)
+        {
+            tidal.Answers["/v2/playlists/Rock/relationships/items"] = Document("tracks", "title", titles);
+            tidal.AddedItems.Clear();
+
+            await synchronization.RunAsync(Token);
+
+            Assert.NotEqual(titles, tidal.AddedItems);
+            Assert.Equal(titles.Order(), tidal.AddedItems.Order());
+
+            await using var context = await services.GetRequiredService<DatabaseService>().OpenAsync(Token);
+            var stored = await context.MusicPlaylistSongs
+                .Where(row => row.Playlist.Name == combined)
+                .OrderBy(row => row.Position)
+                .Select(row => row.Song.Title)
+                .ToListAsync(Token);
+
+            Assert.Equal(tidal.AddedItems.Except(refused), stored);
+            Assert.False(await context.MusicHistories.AnyAsync(row => row.Type == MusicHistoryType.PlaylistModified, Token));
+
+            return stored;
+        }
+
+        static IEnumerable<string> Lines(char sign, string[] titles) =>
+            titles.Order().Select(title => $"    {sign} (unknown artist) - {title}");
     }
 
     [Fact]
@@ -243,11 +298,8 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
                 "[Discography] 2 artists were not compared, Tidal returned nothing about them (unfollowed?): Bare, Unfollowed",
                 "[Discography] 3 of 5 artists compared with Tidal, 2 with releases not checked yet",
                 "  Added: 11 not checked yet",
-                .. Enumerable.Range(2, 10).Reverse().Select(day => $"    2026-12-{day:00}  EP      Added {day}"),
-                "    ... more than 10, 1 not listed",
                 "  Checked: 10 not checked yet",
                 .. Enumerable.Range(1, 10).Reverse().Select(day => $"    2026-12-{day:00}  EP      Checked {day}"),
-                "  Complete: OK",
             ],
             log.SelectMany(message => message.Split(Environment.NewLine)));
 
@@ -309,21 +361,29 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
     {
         public List<string> Requests { get; } = [];
 
+        public List<string> AddedItems { get; } = [];
+
         public string? Refused { get; init; }
 
         public Dictionary<string, string> Answers { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
 
             if (Requests[^1] == Refused)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
             }
 
-            return Task.FromResult(new HttpResponseMessage
+            if (request.Method == HttpMethod.Post && path.EndsWith("/relationships/items", StringComparison.Ordinal))
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                AddedItems.AddRange(body.RootElement.GetProperty("data").EnumerateArray().Select(item => item.GetProperty("id").GetString()!));
+            }
+
+            return new HttpResponseMessage
             {
                 Content = new StringContent(Answers.GetValueOrDefault(path) ?? """
                     {
@@ -331,7 +391,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
                       "included": [{ "id": "1", "type": "albums", "attributes": { "title": "Release" } }]
                     }
                     """),
-            });
+            };
         }
     }
 }
