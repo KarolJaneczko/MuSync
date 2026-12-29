@@ -40,14 +40,17 @@ public sealed class TidalDiscographyWriter(DatabaseService databaseService)
         return [.. artists.Select(entry => (entry.TidalId, entry.Id, entry.Name))];
     }
 
-    public async Task<HashSet<string>> GetCollectionReleaseIdsAsync(CancellationToken cancellationToken)
+    public async Task<List<TidalMusicRelease>> GetSavedReleasesAsync(CancellationToken cancellationToken)
     {
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-        return await database.TidalReleases
-            .Select(entry => entry.TidalId)
-            .ToHashSetAsync(StringComparer.Ordinal, cancellationToken)
+        var rows = await database.TidalReleases
+            .AsNoTracking()
+            .Include(row => row.Release)
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        return [.. rows.Select(TidalMusicRelease.Create)];
     }
 
     public async Task ApplyResultsAsync(

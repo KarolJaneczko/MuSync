@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
@@ -84,6 +86,13 @@ public partial class MainWindow
 
     #region Overrides
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        PaintFrameBlack();
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
@@ -147,4 +156,25 @@ public partial class MainWindow
     }
 
     #endregion Window size
+
+    #region Window frame
+
+    private void PaintFrameBlack()
+    {
+        const int useImmersiveDarkMode = 20;
+        const int borderColor = 34;
+        const int captionColor = 35;
+
+        var window = new WindowInteropHelper(this).Handle;
+
+        // The dark mode turns the title and the window buttons white. All three need Windows 11, an older one keeps its own frame.
+        _ = DwmSetWindowAttribute(window, useImmersiveDarkMode, 1, sizeof(int));
+        _ = DwmSetWindowAttribute(window, borderColor, 0, sizeof(int));
+        _ = DwmSetWindowAttribute(window, captionColor, 0, sizeof(int));
+    }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(nint window, int attribute, in int value, int size);
+
+    #endregion Window frame
 }

@@ -55,6 +55,15 @@ public sealed class TidalMusicRelease
         return row;
     }
 
+    public static TidalMusicRelease Create(TidalRelease row) => new()
+    {
+        Id = row.TidalId,
+        Title = row.Release.Title,
+        ReleaseTypeRaw = row.Release.ReleaseType?.ToString().ToUpperInvariant(),
+        ReleaseDate = row.Release.ReleaseDate,
+        ArtistIds = [.. row.TidalArtists.Split(TidalRelease.ArtistIdSeparator)],
+    };
+
     public static TidalMusicRelease Create(TidalApiResource resource) => new()
     {
         Id = resource.Id,

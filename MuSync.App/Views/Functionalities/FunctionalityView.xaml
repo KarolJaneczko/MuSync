@@ -15,14 +15,9 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="FUNCTIONALITY"
-                           Style="{StaticResource KickerTextStyle}" />
-
-                <TextBlock x:Name="HeadlineTextBlock"
-                           Style="{StaticResource HeadlineTextStyle}"
-                           Margin="0,1,0,0" />
-            </StackPanel>
+            <TextBlock x:Name="HeadlineTextBlock"
+                       Style="{StaticResource HeadlineTextStyle}"
+                       VerticalAlignment="Center" />
 
             <StackPanel Orientation="Horizontal"
                         HorizontalAlignment="Right"

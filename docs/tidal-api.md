@@ -56,6 +56,8 @@ granted scope before it reads anything and stops with a message when it is missi
 
 ```
 GET    /userCollectionArtists/me/relationships/items?include=items,items.profileArt,items.roles
+GET    /userCollectionArtists/me/relationships/items?include=items,items.albums
+GET    /albums?filter[id]=...&countryCode=...
 GET    /userCollectionPlaylists/me/relationships/items?include=items
 GET    /userCollectionAlbums/me/relationships/items?include=items,items.artists
 DELETE /userCollectionAlbums/me/relationships/items
@@ -172,6 +174,11 @@ account (584 saved releases):
 
 The discography check no longer pages this endpoint: what counts as saved is read from `Tidal_Releases`, since
 the Collection sync leaves nothing here to compare with.
+
+Whether a saved release is still on Tidal is asked with `GET /albums?filter[id]=...&countryCode=...`. It counts as gone
+when the answer leaves it out, as `/tracks` does with a track the catalogue dropped (for albums that is assumed, not
+observed), or when its `availability` holds no `STREAM`. Missing from the artist's own listing is no sign of it, see above.
+Once Tidal stops sending the deprecated `availability`, every saved release will read as gone and none as missing.
 
 Removing is `DELETE` on the same path with the body above. By the official spec the body's `data` holds 1 to 50
 `{id, type: "albums"}` (the app sends 20), an `Idempotency-Key` header is optional, success is `200` with a

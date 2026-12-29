@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,7 +55,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task Every_Sync_Logs_One_Message()
+    public async Task The_Syncs_Run_In_Alphabetical_Order_And_Each_Logs_A_Summary()
     {
         await using var services = CreateServices(out var log, new FakeTidal());
         var synchronization = Assert.Single(services.GetServices<IFunctionality>());
@@ -65,7 +67,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
         await synchronization.RunAsync(Token);
 
-        Assert.Equal(["[Artists]", "[Collection]", "[Playlists]", "[Discography]"], log.Select(Prefix));
+        Assert.Equal(["[Artists]", "[Collection]", "[Discography]", "[Playlists]"], log.Select(Prefix));
     }
 
     [Theory]
@@ -230,7 +232,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not()
+    public async Task The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not_And_Logs_Each_As_Soon_As_It_Is_Compared()
     {
         var released = new Dictionary<string, int> { ["Checked"] = 10, ["Added"] = 11, ["Complete"] = 1 };
 
@@ -238,16 +240,22 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
         tidal.Answers["/v2/userCollectionArtists/me/relationships/items"] = JsonSerializer.Serialize(new
         {
             data = released.Keys.Append("Bare").Select(artist => new { id = artist, type = "artists" }),
-            included = released.Select(artist => new
+            included = released.Keys.Select(artist => new
             {
-                id = artist.Key,
+                id = artist,
                 type = "artists",
-                relationships = new
-                {
-                    albums = new { data = Enumerable.Range(1, artist.Value).Select(day => new { id = $"{artist.Key} {day}", type = "albums" }) },
-                },
+                relationships = new { albums = new { links = new { next = $"/artists/{artist}/relationships/albums" } } },
             }),
         });
+
+        foreach (var (artist, count) in released)
+        {
+            tidal.Answers[$"/v2/artists/{artist}/relationships/albums"] = JsonSerializer.Serialize(new
+            {
+                data = Enumerable.Range(1, count).Select(day => new { id = $"{artist} {day}", type = "albums" }),
+            });
+        }
+
         tidal.Answers["/v2/albums"] = JsonSerializer.Serialize(new
         {
             data = released.SelectMany(artist => Enumerable.Range(1, artist.Value).Select(day => new
@@ -266,6 +274,9 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
         await using var services = CreateServices(out var log, tidal);
         var database = services.GetRequiredService<DatabaseService>();
+
+        // The requests go to the log, which shows what was logged before each of them.
+        tidal.Requests = log;
 
         await using (var context = await database.OpenAsync(Token))
         {
@@ -295,16 +306,87 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
         Assert.Equal(
             [
-                "[Discography] 2 artists were not compared, Tidal returned nothing about them (unfollowed?): Bare, Unfollowed",
-                "[Discography] 3 of 5 artists compared with Tidal, 2 with releases not checked yet",
-                "  Added: 11 not checked yet",
-                "  Checked: 10 not checked yet",
+                "GET /v2/userCollectionArtists/me/relationships/items",
+                "GET /v2/artists/Checked/relationships/albums",
+                "GET /v2/artists/Added/relationships/albums",
+                "GET /v2/albums",
+                "[Discography] Checked: 10 not checked yet",
                 .. Enumerable.Range(1, 10).Reverse().Select(day => $"    2026-12-{day:00}  EP      Checked {day}"),
+                "GET /v2/artists/Complete/relationships/albums",
+                "GET /v2/albums",
+                "[Discography] Added: 11 not checked yet",
+                "[Discography] 2 artists were not compared, Tidal returned nothing about them (unfollowed?): Bare, Unfollowed",
+                "[Discography] 3 of 5 artists compared with Tidal, 2 with releases not checked yet, 0 saved releases no longer available on Tidal",
+            ],
+            log.SelectMany(message => message.Split(Environment.NewLine)));
+    }
+
+    [Fact]
+    public async Task The_Discography_Sync_Lists_Every_Saved_Release_That_Is_No_Longer_Available_On_Tidal()
+    {
+        string[] artists = ["Band", "Guest"];
+        string[] listed = ["Listed", "Blocked"];
+
+        var tidal = new FakeTidal();
+        tidal.Answers["/v2/userCollectionArtists/me/relationships/items"] = JsonSerializer.Serialize(new
+        {
+            data = artists.Select(artist => new { id = artist, type = "artists" }),
+            included = artists.Select(artist => new
+            {
+                id = artist,
+                type = "artists",
+                relationships = new { albums = new { data = listed.Select(release => new { id = release, type = "albums" }) } },
+            }),
+        });
+        tidal.Answers["/v2/albums"] = JsonSerializer.Serialize(new
+        {
+            data = listed.Append("Unlisted").Select(release => new
+            {
+                id = release,
+                type = "albums",
+                attributes = new { title = release, availability = release == "Blocked" ? Array.Empty<string>() : ["STREAM"] },
+            }),
+        });
+
+        await using var services = CreateServices(out var log, tidal);
+
+        await using (var context = await services.GetRequiredService<DatabaseService>().OpenAsync(Token))
+        {
+            context.TidalArtists.AddRange(artists.Select(Artist));
+            context.TidalReleases.AddRange(
+            [
+                Release("Listed", MusicReleaseType.Album, day: 31, "Band"),
+                Release("Unlisted", MusicReleaseType.Album, day: 30, "Band"),
+                Release("Blocked", MusicReleaseType.Ep, day: 20, "Band"),
+                Release("Shared", MusicReleaseType.Album, day: 15, "Guest,Band"),
+                .. Enumerable.Range(1, 10).Select(day => Release($"Gone {day}", MusicReleaseType.Single, day, "Band")),
+            ]);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await SelectOnly(services, "Discography").RunAsync(Token);
+
+        Assert.Equal(
+            [
+                "[Discography] Band: 12 saved but no longer available on Tidal",
+                "    2020-12-20  EP      Blocked",
+                "    2020-12-15  ALBUM   Shared",
+                .. Enumerable.Range(1, 10).Reverse().Select(day => $"    2020-12-{day:00}  SINGLE  Gone {day}"),
+                "[Discography] Guest: 1 saved but no longer available on Tidal",
+                "    2020-12-15  ALBUM   Shared",
+                "[Discography] 2 of 2 artists compared with Tidal, 0 with releases not checked yet, 12 saved releases no longer available on Tidal",
             ],
             log.SelectMany(message => message.Split(Environment.NewLine)));
 
-        static TidalArtist Artist(string name) => new() { Artist = new MusicArtist { Name = name }, TidalId = name };
+        static TidalRelease Release(string title, MusicReleaseType type, int day, string artists) => new()
+        {
+            Release = new MusicRelease { Title = title, ReleaseType = type, ReleaseDate = new DateOnly(2020, 12, day) },
+            TidalId = title,
+            TidalArtists = artists,
+        };
     }
+
+    private static TidalArtist Artist(string name) => new() { Artist = new MusicArtist { Name = name }, TidalId = name };
 
     private static string Prefix(string message) => message.Split(' ')[0];
 
@@ -359,7 +441,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
     private sealed class FakeTidal : HttpMessageHandler
     {
-        public List<string> Requests { get; } = [];
+        public List<string> Requests { get; set; } = [];
 
         public List<string> AddedItems { get; } = [];
 
@@ -383,15 +465,19 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
                 AddedItems.AddRange(body.RootElement.GetProperty("data").EnumerateArray().Select(item => item.GetProperty("id").GetString()!));
             }
 
-            return new HttpResponseMessage
+            var answer = JsonNode.Parse(Answers.GetValueOrDefault(path) ?? """
+                {
+                  "data": [{ "id": "1", "type": "albums" }],
+                  "included": [{ "id": "1", "type": "albums", "attributes": { "title": "Release" } }]
+                }
+                """)!;
+
+            if (HttpUtility.ParseQueryString(request.RequestUri.Query).GetValues("filter[id]") is { } ids)
             {
-                Content = new StringContent(Answers.GetValueOrDefault(path) ?? """
-                    {
-                      "data": [{ "id": "1", "type": "albums" }],
-                      "included": [{ "id": "1", "type": "albums", "attributes": { "title": "Release" } }]
-                    }
-                    """),
-            };
+                answer["data"]!.AsArray().RemoveAll(item => !ids.Contains((string?)item!["id"]));
+            }
+
+            return new HttpResponseMessage { Content = new StringContent(answer.ToJsonString()) };
         }
     }
 }

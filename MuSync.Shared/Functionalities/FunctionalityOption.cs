@@ -5,6 +5,6 @@ public sealed class FunctionalityOption(string name, Func<CancellationToken, Tas
     public string Name => name;
     public bool IsSelected { get; set; } = true;
 
-    /// <returns>What the run changed, as the one message it logs.</returns>
+    /// <returns>What the run changed, as the message that ends its log.</returns>
     public Task<string> RunAsync(CancellationToken cancellationToken) => runAsync(cancellationToken);
 }

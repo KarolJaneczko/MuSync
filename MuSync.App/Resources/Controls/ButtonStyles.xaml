@@ -153,7 +153,6 @@
                             <Setter Property="Cursor" Value="Arrow" />
                             <Setter TargetName="Fill" Property="Background" Value="{StaticResource InkBrush}" />
                             <Setter TargetName="Fill" Property="TextElement.Foreground" Value="{StaticResource PaperBrush}" />
-                            <Setter TargetName="Fill" Property="TextElement.FontWeight" Value="Bold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

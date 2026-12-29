@@ -2,10 +2,10 @@
 
 WPF desktop app with one functionality, **Syncing**: a run does the selected syncs one after another.
 **Artists** mirrors the artists the user follows into the SQLite database, **Collection** moves the releases saved in the
-Tidal collection there (once they are in the database, they are removed from Tidal), **Playlists** backs up Tidal
-playlists, with a history of what changed between runs, and rebuilds `MuSync-All`, the one playlist on Tidal with the
-songs of all of them, and **Discography** compares every followed artist, marked as checked or not, with Tidal and lists
-the releases missing from the database.
+Tidal collection there (once they are in the database, they are removed from Tidal), **Discography** compares every
+followed artist, marked as checked or not, with Tidal and lists the releases missing from the database and the saved ones
+Tidal no longer offers, and **Playlists** backs up Tidal playlists, with a history of what changed between runs, and
+rebuilds `MuSync-All`, the one playlist on Tidal with the songs of all of them.
 
 Single-user tool, no CI. `MuSync.Tests` holds the unit tests (xUnit); the rest of the verification happens through
 throwaway harnesses (see **Verifying changes**). This file is the authority on the code and the data.
@@ -41,6 +41,11 @@ the first start after a scale change that was not signed out of may open slightl
 `Resources/MuSync.ico` (a paper M on an ink square, 16, 32, 48 and 256 px PNG frames, the two small ones pure ink and
 paper) is the application icon through `ApplicationIcon`: the exe, the dll and the window's title bar carry it. Windows
 may keep the old icon on a pinned shortcut until it is pinned again.
+
+The window's frame is black, which WPF has no property for: `MainWindow.PaintFrameBlack` asks the Desktop Window Manager
+(`DwmSetWindowAttribute`) for its dark mode, which turns the title and the window buttons white, and for a black border
+and title bar. All three need Windows 11; an older one keeps the frame it has. The code `LibraryImport` generates for the
+call uses pointers, hence `AllowUnsafeBlocks` in the `.csproj`.
 
 `Directory.Build.props` holds `Nullable` and `ImplicitUsings` for every project (`TargetFramework` stays in
 each `.csproj`) and makes every nullable warning an error. It also turns SourceLink off: the repository uses SHA-256
@@ -85,8 +90,9 @@ stays filled until another is picked.
 
 A functionality's `Options` (none by default) are the check boxes under its name, each a `FunctionalityOption`: a name,
 the work it stands for, which returns the summary to log, and whether it is selected. They are disabled during a run, and
-a change lasts until the app closes. **Syncing** has one per sync, listed in the order they run in: Artists,
-Collection, Playlists, Discography. All are selected except Discography, which takes about ten minutes.
+a change lasts until the app closes. **Syncing** has one per sync, listed alphabetically, which is also the order they run
+in: Artists, Collection, Discography, Playlists. All are selected except Discography, which takes about ten minutes and,
+when it is selected, keeps Playlists waiting that long.
 
 Each view owns its log box: it subscribes to `AppLoggerProvider.MessageLogged` only while its own run is in
 flight, so one functionality's output never lands in another's box. They do share one session at a time in the
@@ -120,8 +126,9 @@ Nothing rolls a cancelled run back, so it can leave:
 - **Collection:** the database write is one `SaveChanges`, whole or not at all. A cancel in the removal leaves
   part of the releases in Tidal's collection, and the next run stores them again (matched on `TidalId`) and removes
   what is left, so the removal can be repeated.
-- **The other writers** also commit with one `SaveChanges` (Discography has two, so a cancel between them leaves the
-  new rows with `IsUpdated` still `null`): no cancel leaves half a write.
+- **The other writers** also commit with one `SaveChanges` (Discography has two, the rows of new artists first and
+  `IsUpdated` once all are compared, so a cancel between them stores nothing of what the log already lists): no cancel
+  leaves half a write.
 
 The token also reaches the sign-in wait (`GetAuthorizationCodeAsync`, 5 minutes), which stops its listener when the run
 is cancelled.
@@ -149,8 +156,9 @@ A synchronization reports what it added and what it removed, not what it "update
 move constantly (13 of 14 artists changed within three days), so an update counter is nonzero on every run
 and says nothing.
 
-Flow of **Syncing**: `FunctionalityView` → `TidalSyncService` → the selected syncs, always in the order
-Artists, Collection, Playlists, Discography. Discography is last because it reads what Artists and Collection have saved.
+Flow of **Syncing**: `FunctionalityView` → `TidalSyncService` → the selected syncs, always in alphabetical order:
+Artists, Collection, Discography, Playlists. Discography has to stay behind Artists and Collection, because it reads what
+they have saved.
 
 Flow of **Playlists**: `TidalPlaylistsSyncService` →
 `TidalPlaylistsWriter.EnsureReadyAsync` (the preflight, before any request) → `TidalApiClient` →
@@ -172,9 +180,15 @@ after the database write has committed (a write that fails ends the sync before 
 return with its details, so a release that was not stored is never removed.
 
 Flow of **Discography**: `TidalDiscographySyncService` → `TidalDiscographyWriter`
-(tracks every `Tidal_Artists` row, hands over all of them and the `TidalId`s saved in `Tidal_Releases`)
-→ `TidalDiscographyReader` (Tidal's side: the releases of each artist, reduced to the ones the database misses) →
-`TidalDiscographyWriter` again, which stores `IsUpdated`.
+(tracks every `Tidal_Artists` row, hands over all of them and the releases saved in `Tidal_Releases`)
+→ `TidalDiscographyReader` (Tidal's side: the releases of each artist, reduced to the ones the database misses, and the
+saved ones Tidal no longer offers) → `TidalDiscographySyncService`, which logs each artist as soon as it is compared →
+`TidalDiscographyWriter` again, which stores `IsUpdated` once all are.
+
+The reader asks for the details of 20 releases at a time, so the last releases of an artist wait for those of the next
+one. Asking artist by artist would show each a moment earlier and take more requests (up to 192 instead of 131 for the
+releases saved on 2026-12-30 alone), and the time of a run follows their number (see
+[performance-notes.md](performance-notes.md)).
 
 No flow mentions signing in: every request gets its token from `TidalAuthHandler` — see **HTTP pipeline**.
 `TidalSyncService` still calls `TidalAuthService.AuthorizeAsync` itself before every sync and discards the token it
@@ -202,8 +216,8 @@ requests are not strings and are skipped.
 
 **A sync logs one information message, the summary it returns, or `Error` when it failed.** It logs both when it
 failed after a save (the rebuild of `MuSync-All`, the removal from the Tidal collection): the next run no longer sees
-what that save changed. Nothing announces a step or counts progress, so the box stays empty until the first sync is
-done; that the run is alive shows on the taskbar button.
+what that save changed. Discography also logs its findings artist by artist, before the summary. Nothing announces a step
+or counts progress, so the box stays empty until there is a result; that the run is alive shows on the taskbar button.
 Warnings (a playlist that could not be read, a release without details) still come as they happen. The summary of
 Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
 songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, what differs from its
@@ -237,19 +251,28 @@ lines of their own. The message itself is not stored; the history in the databas
 `(unknown artist)` is a song without artists in the database: Tidal names none for a song its catalogue has dropped, so
 one that was dropped before its first backup never had any (see [tidal-api.md](tidal-api.md)).
 
-The summary of Discography goes on with the artists that have releases the database misses, ordered by name: how many,
-and, when there are at most ten, the releases themselves, the newest first:
+Discography logs an artist as soon as it is compared, in the order Tidal lists them: how many releases the database
+misses and, when there are at most ten, the releases themselves, then every saved release Tidal no longer offers, both the
+newest first. An artist with neither gets no line:
 
 ```
-[Discography] 111 of 111 artists compared with Tidal, 48 with releases not checked yet
-  First artist: 2 not checked yet
+[Discography] First artist: 2 not checked yet
     2026-11-14  SINGLE  A new single
     2024-02-09  EP      An older EP
-  Second artist: 37 not checked yet
+[Discography] Second artist: 37 not checked yet
+[Discography] Second artist: 1 saved but no longer available on Tidal
+    2019-05-17  ALBUM   An album Tidal took down
+[Discography] 111 of 111 artists compared with Tidal, 48 with releases not checked yet, 1 saved releases no longer available on Tidal
 ```
 
 Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed, or lists
 without its details, is not compared: a warning names it, and its `IsUpdated` stays as it was.
+
+A saved release is no longer available when Tidal, asked for it by id, leaves it out or returns it as not streamable in
+`CountryCode` (see [tidal-api.md](tidal-api.md)). That is only logged, the row stays as it is. A release of two followed
+artists is listed under both and counted once in the summary. One that Tidal replaced with a new id is in both lists: gone
+under the old id, not checked under the new one. Not covered is a release none of whose artists was compared (13 of the
+2619 saved on 2026-12-30 credit no followed artist).
 
 What `LogService` keeps:
 
@@ -379,7 +402,7 @@ The clients are built per run by `TidalApiClientFactory`, which asks `IHttpClien
 - **Comments only where they explain a non-obvious "why".** No narrating what the code already says.
 - English identifiers, English log messages.
 - **Every word of a test name starts with a capital letter**, joined by underscores:
-  `The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not`.
+  `A_Cancel_Ends_The_Whole_Run_And_Is_Not_Logged_As_An_Error`.
 - An entity property is `init` unless something changes it on a stored row, then it is `set`.
 - **Pass the exception to the logger, never repeat its `{Message}`** — `AppLoggerProvider` appends the reason (see
   **Logging**), so a template that ends in a reason reads twice or, worse, names the useless outer message. Write the
@@ -755,12 +778,13 @@ playlist backup's baseline with one `Tidal_Histories` row per change and nothing
 with the songs that left and joined, and a
 combined build Tidal refused as a whole recording nothing. Two deliberate breakages (the cascade turned to `Restrict`,
 the early return of a refused build removed) each failed their test. `SynchronizationTests` covers the run as a whole: the
-selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
-of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
-the save), the combined playlist being rebuilt in every run with its size, its difference and the refused songs in the
-log, and in another random order that leaves no history row, the summary of a save surviving an error in the step after
-it, and the discography sync covering every artist, checked or not, and listing the releases of those that miss at most
-ten. Add a test class per subject; every word of a test name starts with a capital letter.
+selected syncs in alphabetical order and under their prefix, an error that does not stop the next one, a cancel that
+stops all of them, one summary per sync, the Tidal collection being emptied only after it was saved (a trigger makes
+SQLite refuse the save), the combined playlist being rebuilt in every run with its size, its difference and the refused
+songs in the log, and in another random order that leaves no history row, the summary of a save surviving an error in the
+step after it, and the discography sync covering every artist, checked or not, logging each before the next request is
+sent, and listing the releases of those that miss at most ten and every saved release Tidal no longer offers. Add a test
+class per subject; every word of a test name starts with a capital letter.
 
 What else works well here:
 

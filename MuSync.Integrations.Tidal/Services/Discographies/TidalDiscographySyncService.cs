@@ -26,31 +26,38 @@ public sealed class TidalDiscographySyncService(
         var reader = new TidalDiscographyReader(
             clientFactory.Create(),
             tidalSettings.Value.CountryCode,
-            await writer.GetCollectionReleaseIdsAsync(cancellationToken).ConfigureAwait(false),
+            await writer.GetSavedReleasesAsync(cancellationToken).ConfigureAwait(false),
             loggerFactory.CreateLogger<TidalDiscographyReader>());
 
-        var results = await reader
-            .ReadAsync(artists, cancellationToken)
-            .ConfigureAwait(false);
+        var logger = loggerFactory.CreateLogger<TidalDiscographySyncService>();
+        var results = new List<TidalDiscographyResult>();
+
+        await foreach (var result in reader.ReadAsync(artists, cancellationToken).ConfigureAwait(false))
+        {
+            results.Add(result);
+
+            if (result.Missing.Count > 0)
+            {
+                var lines = result.Missing.Count > ListedReleases ? string.Empty : ToLines(result.Missing);
+                logger.LogInformation("{Artist}: {Count} not checked yet{Lines}", result.Artist, result.Missing.Count, lines);
+            }
+
+            if (result.Unavailable.Count > 0)
+            {
+                var lines = ToLines(result.Unavailable);
+                logger.LogInformation("{Artist}: {Count} saved but no longer available on Tidal{Lines}", result.Artist, result.Unavailable.Count, lines);
+            }
+        }
 
         await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
 
-        var behind = results
-            .Where(result => result.Missing.Count > 0)
-            .OrderBy(result => result.Artist, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        var unavailable = results.SelectMany(result => result.Unavailable).DistinctBy(release => release.Id).Count();
 
-        var counts = $"{results.Count} of {artists.Count} artists compared with Tidal, {behind.Count} with releases not checked yet";
-
-        return string.Join(Environment.NewLine, [counts, .. behind.SelectMany(Describe)]);
+        return $"{results.Count} of {artists.Count} artists compared with Tidal, "
+               + $"{results.Count(result => result.Missing.Count > 0)} with releases not checked yet, "
+               + $"{unavailable} saved releases no longer available on Tidal";
     }
 
-    private static IEnumerable<string> Describe(TidalDiscographyResult result)
-    {
-        var count = $"  {result.Artist}: {result.Missing.Count} not checked yet";
-
-        return result.Missing.Count > ListedReleases
-            ? [count]
-            : [count, .. result.Missing.Select(release => $"    {release}")];
-    }
+    private static string ToLines(IEnumerable<TidalMusicRelease> releases) =>
+        string.Concat(releases.Select(release => $"{Environment.NewLine}    {release}"));
 }

@@ -18,13 +18,13 @@ public sealed class TidalSyncService(
 {
     public string Name => "Syncing";
 
-    // Discography goes last: it reads what the artists and collection syncs have just saved.
+    // Alphabetical. Discography has to stay behind Artists and Collection: it reads what they have just saved.
     public IReadOnlyList<FunctionalityOption> Options { get; } =
     [
         new("Artists", artists.RunAsync),
         new("Collection", collection.RunAsync),
-        new("Playlists", playlists.RunAsync),
         new("Discography", discography.RunAsync) { IsSelected = false },
+        new("Playlists", playlists.RunAsync),
     ];
 
     public async Task RunAsync(CancellationToken cancellationToken)
