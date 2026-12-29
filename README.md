@@ -2,7 +2,7 @@
 
 A WPF desktop app that backs up a Tidal account data into a SQLite database: playlists (with a history of what
 changed between runs), followed artists and the saved collection, which is removed from Tidal once it is in the
-database.
+database. It also keeps one playlist on Tidal, `MuSync-All`, with the songs of all the playlists it backs up.
 
 Needs the .NET 10 SDK;
 

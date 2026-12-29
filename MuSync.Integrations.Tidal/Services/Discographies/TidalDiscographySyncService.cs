@@ -19,19 +19,21 @@ public sealed class TidalDiscographySyncService(
     {
         var writer = CreateWriter();
 
-        var toCheck = await writer
+        var artists = await writer
             .EnsureTrackedAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var reader = await CreateReaderAsync(writer, cancellationToken).ConfigureAwait(false);
 
         var results = await reader
-            .ReadAsync(toCheck, cancellationToken)
+            .ReadAsync(artists, cancellationToken)
             .ConfigureAwait(false);
 
-        await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
+        var flagged = await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
 
-        return $"{results.Count} artists checked, {results.Count(result => result.HasNewMaterial)} with new material";
+        var counts = $"all {results.Count} artists compared with Tidal, {flagged.Count} with releases not checked yet";
+
+        return string.Join(Environment.NewLine, [counts, .. flagged.Select(artist => $"  {artist}")]);
     }
 
     Task IFunctionality.RunAsync(CancellationToken cancellationToken) => RunAsync(cancellationToken);

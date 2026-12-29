@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,12 +72,7 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
     {
         var tidal = new FakeTidal();
         await using var services = CreateServices(out var log, tidal);
-        var synchronization = Assert.Single(services.GetServices<IFunctionality>());
-
-        foreach (var option in synchronization.Options)
-        {
-            option.IsSelected = option.Name == "Collection";
-        }
+        var synchronization = SelectOnly(services, "Collection");
 
         if (!saved)
         {
@@ -89,32 +85,117 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
         await synchronization.RunAsync(Token);
 
         Assert.StartsWith(saved ? "[Collection] 1 releases in the database, 1 new" : "[Collection] Error", Assert.Single(log));
-        Assert.Equal(saved ? ["GET", "DELETE"] : ["GET"], tidal.Methods);
+        Assert.Equal(saved ? ["GET", "DELETE"] : ["GET"], tidal.Requests.Select(Prefix));
     }
 
     [Fact]
-    public async Task The_Discography_Sync_Covers_Artists_That_Are_Not_Marked_As_Checked()
+    public async Task Every_Playlist_Sync_Rebuilds_The_Combined_Playlist_And_Reports_Its_Size_And_Difference()
     {
-        var database = fixture.CreateDatabase();
+        const string combined = TidalConstants.GeneratedPlaylists.CombinedName;
 
-        await using (var context = await database.Service.OpenAsync(Token))
+        var tidal = new FakeTidal();
+        tidal.Answers["/v2/userCollectionPlaylists/me/relationships/items"] = Document("playlists", "name", "Rock", "Chill", combined);
+        tidal.Answers["/v2/playlists/Chill/relationships/items"] = Document("tracks", "title", "Shared", "Second");
+        tidal.Answers["/v2/playlists"] = Document("playlists", "name", "Built");
+        tidal.Answers["/v2/playlists/Built/relationships/items"] =
+            """{ "meta": { "skipped": [{ "id": "Refused", "type": "tracks", "reason": "NOT_FOUND" }] } }""";
+
+        await using var services = CreateServices(out var log, tidal);
+        var synchronization = SelectOnly(services, "Playlists");
+
+        Assert.Equal([$"  {combined}: new, 3 songs"], await RunWithRockAsync("First", "Shared"));
+        Assert.Equal([$"  {combined}: 3 songs, unchanged"], await RunWithRockAsync("First", "Shared"));
+        Assert.Equal(
+            [$"  {combined}: 3 -> 3 songs, 1 refused by Tidal", "    - First", "    + Third"],
+            await RunWithRockAsync("Shared", "Third", "Refused"));
+
+        async Task<IEnumerable<string>> RunWithRockAsync(params string[] titles)
+        {
+            tidal.Answers["/v2/playlists/Rock/relationships/items"] = Document("tracks", "title", titles);
+            tidal.Requests.Clear();
+            log.Clear();
+
+            await synchronization.RunAsync(Token);
+
+            Assert.Equal(
+                ["POST /v2/playlists", "POST /v2/playlists/Built/relationships/items", $"DELETE /v2/playlists/{combined}"],
+                tidal.Requests.Where(request => Prefix(request) != "GET"));
+
+            return Assert.Single(log).Split(Environment.NewLine).SkipWhile(line => !line.Contains(combined));
+        }
+    }
+
+    [Fact]
+    public async Task The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not()
+    {
+        var tidal = new FakeTidal();
+        tidal.Answers["/v2/userCollectionArtists/me/relationships/items"] = """
+            {
+              "data": [{ "id": "1", "type": "artists" }, { "id": "2", "type": "artists" }, { "id": "3", "type": "artists" }],
+              "included": [
+                { "id": "1", "type": "artists", "relationships": { "albums": { "data": [{ "id": "11", "type": "albums" }] } } },
+                { "id": "2", "type": "artists", "relationships": { "albums": { "data": [{ "id": "22", "type": "albums" }] } } }
+              ]
+            }
+            """;
+        tidal.Answers["/v2/albums"] = """
+            {
+              "data": [
+                { "id": "11", "type": "albums", "attributes": { "title": "One", "availability": ["STREAM"] } },
+                { "id": "22", "type": "albums", "attributes": { "title": "Two", "availability": ["STREAM"] } }
+              ]
+            }
+            """;
+
+        await using var services = CreateServices(out var log, tidal);
+        var database = services.GetRequiredService<DatabaseService>();
+
+        await using (var context = await database.OpenAsync(Token))
         {
             context.TidalArtists.AddRange(
                 new TidalArtist { Artist = new MusicArtist { Name = "Checked" }, TidalId = "1" },
-                new TidalArtist { Artist = new MusicArtist { Name = "New" }, TidalId = "2" });
+                new TidalArtist { Artist = new MusicArtist { Name = "Added" }, TidalId = "2" },
+                new TidalArtist { Artist = new MusicArtist { Name = "Complete" }, TidalId = "3" });
             await context.SaveChangesAsync(Token);
         }
 
-        var writer = new TidalDiscographyWriter(database.Service);
+        var writer = new TidalDiscographyWriter(database);
         var tracked = await writer.EnsureTrackedAsync(Token);
         await writer.MarkCheckedAsync(tracked.Single(artist => artist.TidalId == "1").TidalDiscographyId, Token);
 
-        var toCheck = await writer.EnsureTrackedAsync(Token);
+        await SelectOnly(services, "Discography").RunAsync(Token);
 
-        Assert.Equal(["1", "2"], toCheck.Select(artist => artist.TidalId).Order());
+        await using (var context = await database.OpenAsync(Token))
+        {
+            var rows = await context.TidalDiscographies.OrderBy(row => row.TidalArtist.TidalId).ToListAsync(Token);
+
+            Assert.Equal([(true, true), (false, true), (false, false)], rows.Select(row => (row.IsChecked, row.IsUpdated == true)));
+        }
+
+        Assert.Equal(
+            ["[Discography] all 3 artists compared with Tidal, 2 with releases not checked yet", "  Added", "  Checked"],
+            log[^1].Split(Environment.NewLine));
     }
 
     private static string Prefix(string message) => message.Split(' ')[0];
+
+    private static IFunctionality SelectOnly(ServiceProvider services, string name)
+    {
+        var synchronization = Assert.Single(services.GetServices<IFunctionality>());
+
+        foreach (var option in synchronization.Options)
+        {
+            option.IsSelected = option.Name == name;
+        }
+
+        return synchronization;
+    }
+
+    private static string Document(string type, string attribute, params string[] values) => JsonSerializer.Serialize(new
+    {
+        data = values.Select(value => new { id = value, type }),
+        included = values.Select(value => new { id = value, type, attributes = new Dictionary<string, string> { [attribute] = value } }),
+    });
 
     // Without a fake Tidal there is no ClientId either, and every sync fails before its first request.
     private ServiceProvider CreateServices(out List<string> log, FakeTidal? tidal = null)
@@ -149,15 +230,18 @@ public sealed class SynchronizationTests(TemporaryDataFixture fixture) : IClassF
 
     private sealed class FakeTidal : HttpMessageHandler
     {
-        public List<string> Methods { get; } = [];
+        public List<string> Requests { get; } = [];
+
+        public Dictionary<string, string> Answers { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Methods.Add(request.Method.Method);
+            var path = request.RequestUri!.AbsolutePath;
+            Requests.Add($"{request.Method} {path}");
 
             return Task.FromResult(new HttpResponseMessage
             {
-                Content = new StringContent("""
+                Content = new StringContent(Answers.GetValueOrDefault(path) ?? """
                     {
                       "data": [{ "id": "1", "type": "albums" }],
                       "included": [{ "id": "1", "type": "albums", "attributes": { "title": "Release" } }]

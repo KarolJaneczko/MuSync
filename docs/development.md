@@ -3,8 +3,9 @@
 WPF desktop app with one functionality, **Syncing**: a run does the selected syncs one after another.
 **Artists** mirrors the artists the user follows into the SQLite database, **Collection** moves the releases saved in the
 Tidal collection there (once they are in the database, they are removed from Tidal), **Playlists** backs up Tidal
-playlists, with a history of what changed between runs, and **Discography** flags the followed artists that have
-releases missing from the database.
+playlists, with a history of what changed between runs, and rebuilds `MuSync-All`, the one playlist on Tidal with the
+songs of all of them, and **Discography** flags every followed artist, marked as checked or not, that has releases
+missing from the database.
 
 Single-user tool, no CI. `MuSync.Tests` holds the unit tests (xUnit); the rest of the verification happens through
 throwaway harnesses (see **Verifying changes**). This file is the authority on the code and the data.
@@ -116,7 +117,7 @@ Nothing rolls a cancelled run back, so it can leave:
 
 - **Playlists:** the backup is one `SaveChanges`, so a cancel during the fetch or during the write leaves the
   database as it was.
-- **The combined step** (no caller today, see below): a cancel changes Tidal and records nothing: the combined playlist
+- **The combined step** (after that write): a cancel changes Tidal and records nothing: the combined playlist
   is built before the previous one is deleted, so a cancel while it is being filled leaves a half-filled playlist of
   that name beside the complete one (the next run finds both by name and deletes them once its own is built), and no
   `Combined` rows are written. The stored content of `MuSync-All` stays that of the last recorded build, so the next
@@ -161,12 +162,12 @@ Artists, Collection, Playlists, Discography. Discography is last because it read
 
 Flow of **Playlists**: `TidalPlaylistsSyncService` →
 `TidalPlaylistsWriter.EnsureReadyAsync` (the preflight, before any request) → `TidalApiClient` →
-`TidalLibraryReader` → `TidalPlaylistsWriter.WriteAsync` → `DatabaseService` (writes `MuSync.db`).
+`TidalLibraryReader` → `TidalPlaylistsWriter.WriteAsync` → `DatabaseService` (writes `MuSync.db`) →
+`TidalCombinedPlaylistWriter` → `TidalPlaylistsWriter.WriteCombinedAsync`.
 
-The combined playlist (`MuSync-All`) is not built by any sync. `TidalCombinedPlaylistWriter` and
-`TidalPlaylistsWriter.WriteCombinedAsync` stay for a functionality of its own and have no caller until then; what this
-file says about the combined step describes that code. The playlist on Tidal and its rows here stay as the last build
-left them.
+The combined playlist (`MuSync-All`) holds every song of the backed-up playlists once. Every Playlists run builds it
+anew, also when nothing changed, which takes about 40 s; a link to it works until the next run, because the new playlist
+has an id of its own.
 
 Flow of **Artists**: `TidalArtistsSyncService` →
 `TidalApiClient` → `TidalArtistsReader` → `TidalArtistsWriter` → `DatabaseService`
@@ -181,7 +182,8 @@ return with its details, so a release that was not stored is never removed.
 Flow of **Discography**: `TidalDiscographySyncService` → `TidalDiscographyWriter`
 (tracks every `Tidal_Artists` row, hands over all of them and the `TidalId`s saved in `Tidal_Releases`)
 → `TidalDiscographyReader` (Tidal's side: the releases of each artist) → `TidalDiscographyWriter`
-again, which stores `IsUpdated`. The board (`DiscographyBoardView`: `GetBoardAsync` returns the artists to check,
+again, which stores `IsUpdated` and returns the names of the flagged artists for the log.
+The board (`DiscographyBoardView`: `GetBoardAsync` returns the artists to check,
 up to date and updated, each list ordered by name, case ignored, in the current culture) and *Check-in discography*
 (`MarkCheckedAsync`) are on `IDiscographyFunctionality` too and end in the same writer, so the board holds no
 `DatabaseService` or EF Core of its own. A double-click on an *Updated* row is raised as `RecheckRequested` and
@@ -215,7 +217,8 @@ requests are not strings and are skipped.
 counts progress, so the box stays empty until the first sync is done; that the run is alive shows on the taskbar button.
 Warnings (a playlist that could not be read, a release without details) still come as they happen. The summary of
 Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
-songs, and the deleted ones.
+songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, how many Tidal refused,
+and what differs from its last recorded build, or `unchanged`.
 
 ```
 [Playlists] 58 listed, 1 new, 1 modified, 1 deleted; songs: 4 added, 1 removed (synchronization 120)
@@ -225,10 +228,20 @@ songs, and the deleted ones.
     + Artist - Another one
   Chill: new, 2 songs
   Jazz: deleted
+  MuSync-All: 3284 -> 3286 songs, 4 refused by Tidal
+    - Artist - A song that left
+    - Artist - The one song of Jazz
+    + Artist - A song that joined
+    + Artist - Another one
+    + Artist - The first song of Chill
+    + Artist - The second song of Chill
 ```
 
 `modified` counts the stored playlists whose songs, order, name, description or access type changed. Only the songs get
 lines of their own. The message itself is not stored; the history in the database holds all of it (see **Database**).
+
+The summary of Discography goes on with the artists it flagged, one line each, ordered by name. Their missing releases
+are not listed.
 
 What `LogService` keeps:
 
@@ -361,7 +374,7 @@ The clients are built per run by `TidalApiClientFactory`, which asks `IHttpClien
 - **Comments only where they explain a non-obvious "why".** No narrating what the code already says.
 - English identifiers, English log messages.
 - **Every word of a test name starts with a capital letter**, joined by underscores:
-  `The_Discography_Sync_Covers_Artists_That_Are_Not_Marked_As_Checked`.
+  `The_Discography_Sync_Covers_Every_Artist_Checked_Or_Not`.
 - An entity property is `init` unless something changes it on a stored row, then it is `set`.
 - **Pass the exception to the logger, never repeat its `{Message}`** — `AppLoggerProvider` appends the reason (see
   **Logging**), so a template that ends in a reason reads twice or, worse, names the useless outer message. Write the
@@ -593,9 +606,9 @@ Deliberate gaps of the playlist backup, and what they cost:
 - **A reorder is one value-less `PlaylistModified` (`Field = Order`).** The previous order is not kept; membership at an
   earlier run can be replayed from the history, order cannot. `MuSync-All` has no `Order` row: its order is derived.
 - **The first run is a baseline**: every playlist `PlaylistAdded` and every occurrence `SongAdded` (about 2.9k rows,
-  about 5.9k with the combined playlist on). The old JSON snapshots are not imported, so the history starts with the first
-  database run. A query for real additions excludes playlists added in the same synchronization and, with the combined
-  playlist on, `MuSync-All`, whose additions repeat those of the playlists that feed it. Even then a new playlist whose
+  about 5.9k with the combined playlist). The old JSON snapshots are not imported, so the history starts with the first
+  database run. A query for real additions excludes playlists added in the same synchronization and `MuSync-All`, whose
+  additions repeat those of the playlists that feed it. Even then a new playlist whose
   read failed (or a stored one that was ignored and is not any more) gets its `SongAdded` rows in a later run, without a
   `PlaylistAdded` beside them, and they read as real additions.
 - **The header is lean**: no Tidal user id, no totals, no link to `Music_Sessions` (the warnings of a run are found by time
@@ -603,7 +616,7 @@ Deliberate gaps of the playlist backup, and what they cost:
 - **The combined playlist's history is the difference between builds, not a log of builds**, and it is written in a
   second transaction after the Tidal calls: an error or cancel inside the rebuild leaves Tidal changed and no row, and
   the next successful build writes the net difference. A rebuild identical to the last one is invisible, and so is a
-  build Tidal refused as a whole (the previous `MuSync-All` stays; the refusals are warnings in `Tidal_Sessions`).
+  build Tidal refused as a whole (the previous `MuSync-All` stays; a warning in `Tidal_Sessions` says so).
   `MuSync-All` roughly doubles the content and the baseline, and repeats every `SongAdded` / `SongDeleted` of the
   playlists that feed it.
 - **The build uses whatever the reader returned, a failed read included.** A playlist whose songs could not be read
@@ -611,11 +624,12 @@ Deliberate gaps of the playlist backup, and what they cost:
   `SongDeleted`, and `SongAdded` after the next good read: hundreds of rows for one transient failure of a large
   playlist. If every playlist fails to read, there is nothing to keep-previous on (that guard needs candidates), the
   previous `MuSync-All` is deleted and an empty one is built, with a `SongDeleted` per song. The history is true to Tidal,
-  the cause is a failed read; the old pipeline rebuilt the same way. A guard that skips the rebuild when any read failed
-  is still an open decision.
+  the cause is a failed read; the old pipeline rebuilt the same way. The first 15 synchronizations logged no such read.
+  Every run builds the playlist by design, so skipping the rebuild is no way out; taking the stored songs of a playlist
+  that could not be read would be one, and is an open decision.
 - **`CombinedSkipped` compares songs, not reasons**, and the rows of the latest `Combined` are the baseline of the next
   comparison, so deleting them by hand makes the next build look changed once. A song the catalogue dropped is visible
-  only through these rows, and only when the combined playlist is built.
+  only through these rows; the log gives the number of refused songs, not their titles.
 - **A playlist that left Tidal keeps its songs** and gets one `PlaylistDeleted`, no `SongDeleted` per song: every reader of
   "what is on Tidal now" filters `DeletedAt IS NULL`. **An ignored playlist is frozen, silently**: not refreshed, not
   deleted, no row; un-ignoring it catches up in one run, attributed to that run.
@@ -738,8 +752,9 @@ combined build Tidal refused as a whole recording nothing. Two deliberate breaka
 the early return of a refused build removed) each failed their test. `SynchronizationTests` covers the run as a whole: the
 selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
 of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
-the save), and the discography check reaching artists that are not marked as checked. Add a test class per subject; every
-word of a test name starts with a capital letter.
+the save), the combined playlist being rebuilt in every run with its size and difference in the log, and the discography
+sync covering every artist, checked or not, and naming the ones it flagged. Add a test class per subject; every word of a
+test name starts with a capital letter.
 
 What else works well here:
 

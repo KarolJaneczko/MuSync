@@ -252,7 +252,8 @@ public sealed class TidalPlaylistsWriter(
     /// <remarks>
     /// Meant to be called with <see cref="CancellationToken.None"/>: it records what already happened on Tidal.
     /// </remarks>
-    public async Task WriteCombinedAsync(
+    /// <returns>The lines for the log: how many songs the playlist holds, then the ones it lost and gained since the last build.</returns>
+    public async Task<string> WriteCombinedAsync(
         int synchronizationId,
         TidalCombinedPlaylistResult result,
         CancellationToken cancellationToken)
@@ -260,9 +261,8 @@ public sealed class TidalPlaylistsWriter(
         if (result.BuiltPlaylistId is null)
         {
             // Tidal accepted nothing and the previous playlist stays. A row per refused song would also make the next good
-            // build, identical to the last recorded one, differ from this one; the refusals are in the log (Tidal_Sessions).
-            logger.LogInformation("Combined playlist: nothing built, not recorded");
-            return;
+            // build, identical to the last recorded one, differ from this one; the refusal is in the log (Tidal_Sessions).
+            return $"  {TidalConstants.GeneratedPlaylists.CombinedName}: not built, the previous one stays";
         }
 
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -316,13 +316,26 @@ public sealed class TidalPlaylistsWriter(
         var skippedChanged = !(await GetLastSkippedSongIdsAsync(database, playlist, created, cancellationToken).ConfigureAwait(false))
             .SetEquals(skipped.Select(item => item.Song.SongId));
 
+        var lines = DescribeSongs(playlist.Name, created ? null : stored.Count, result.Placed.Count, changes);
+
+        if (lines.Count == 0)
+        {
+            lines.Add($"  {playlist.Name}: {result.Placed.Count} songs, unchanged");
+        }
+
+        if (skipped.Count > 0)
+        {
+            lines[0] += $", {skipped.Count} refused by Tidal";
+        }
+
+        var summary = string.Join(Environment.NewLine, lines);
+
         if (!created && changes.Added.Count + changes.Removed.Count == 0 && !skippedChanged)
         {
             // Positions of the kept items are refreshed silently; EF writes nothing when none moved.
             await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-            logger.LogInformation("Combined playlist: unchanged");
-            return;
+            return summary;
         }
 
         Record(
@@ -342,11 +355,7 @@ public sealed class TidalPlaylistsWriter(
 
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "Combined playlist: {AddedCount} added, {RemovedCount} removed, {SkippedCount} refused",
-            changes.Added.Count,
-            changes.Removed.Count,
-            skipped.Count);
+        return summary;
     }
 
     private static async Task<HashSet<int>> GetLastSkippedSongIdsAsync(

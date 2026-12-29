@@ -61,13 +61,14 @@ public sealed class TidalDiscographyWriter(DatabaseService databaseService)
             .ConfigureAwait(false);
     }
 
-    public async Task ApplyResultsAsync(
+    /// <returns>The names of the artists with releases missing from the database.</returns>
+    public async Task<List<string>> ApplyResultsAsync(
         IReadOnlyCollection<(int TidalDiscographyId, bool HasNewMaterial)> results,
         CancellationToken cancellationToken)
     {
         if (results.Count == 0)
         {
-            return;
+            return [];
         }
 
         await using var database = await databaseService.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -75,6 +76,7 @@ public sealed class TidalDiscographyWriter(DatabaseService databaseService)
         var ids = results.Select(result => result.TidalDiscographyId).ToList();
 
         var rows = await database.TidalDiscographies
+            .Include(entry => entry.TidalArtist.Artist)
             .Where(entry => ids.Contains(entry.Id))
             .ToDictionaryAsync(entry => entry.Id, cancellationToken)
             .ConfigureAwait(false);
@@ -88,6 +90,14 @@ public sealed class TidalDiscographyWriter(DatabaseService databaseService)
         }
 
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return
+        [
+            .. rows.Values
+                .Where(row => row.IsUpdated == true)
+                .Select(row => row.TidalArtist.Artist.Name)
+                .Order(StringComparer.CurrentCultureIgnoreCase),
+        ];
     }
 
     public async Task<DiscographyBoard> GetBoardAsync(CancellationToken cancellationToken)

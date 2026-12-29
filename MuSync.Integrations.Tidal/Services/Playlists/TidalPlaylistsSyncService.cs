@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Configuration;
+using MuSync.Integrations.Tidal.Constants;
 
 namespace MuSync.Integrations.Tidal.Services.Playlists;
 
@@ -29,8 +30,14 @@ public sealed class TidalPlaylistsSyncService(
             .FetchLibraryAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var (_, summary) = await writer.WriteAsync(library, cancellationToken).ConfigureAwait(false);
+        var (synchronizationId, summary) = await writer.WriteAsync(library, cancellationToken).ConfigureAwait(false);
 
-        return summary;
+        var combined = await new TidalCombinedPlaylistWriter(client, loggerFactory.CreateLogger<TidalCombinedPlaylistWriter>())
+            .RebuildAsync(TidalConstants.GeneratedPlaylists.CombinedName, library, cancellationToken)
+            .ConfigureAwait(false);
+
+        var combinedSummary = await writer.WriteCombinedAsync(synchronizationId, combined, CancellationToken.None).ConfigureAwait(false);
+
+        return $"{summary}{Environment.NewLine}{combinedSummary}";
     }
 }

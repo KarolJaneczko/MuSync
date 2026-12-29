@@ -82,10 +82,10 @@ Write payloads (camelCase, `JsonDefaults.ApiWrite`):
 Folders are a separate resource (`UserCollectionFolders`); creating a playlist never touches them, so a
 playlist is created outside any folder by default.
 
-The playlist writes belong to the combined playlist, which no sync builds at the moment.
+The playlist writes belong to the combined playlist, which every Playlists sync rebuilds.
 It is built before the previous one is deleted, so two playlists named `MuSync-All` exist
-for the length of a run, and after a failed or cancelled run until the next successful one deletes both. The spec
-says nothing against it; it has not been tried against the live API.
+for the length of a run, and after a failed or cancelled run until the next successful one deletes both. The live API
+accepts that: the builds of 2026-12-21 and 2026-12-25 ran in this order.
 
 ## Writes answer 200 and still drop items
 
