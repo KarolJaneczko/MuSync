@@ -36,21 +36,19 @@ public partial class MainWindow
         InitializeComponent();
         SizeToScreen();
 
-        foreach (var group in functionalities.GroupBy(functionality => functionality.Group))
+        foreach (var functionality in functionalities)
         {
-            var ordered = group.OrderBy(functionality => functionality.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            var view = new FunctionalityView(
+                functionality,
+                loggerFactory.CreateLogger<FunctionalityView>(),
+                logService,
+                appLoggerProvider);
 
-            var views = ordered
-                .Select(functionality => Register(new FunctionalityView(
-                    functionality,
-                    loggerFactory.CreateLogger<FunctionalityView>(),
-                    logService,
-                    appLoggerProvider)))
-                .ToList();
+            Register(view);
 
-            var names = ordered.Select(functionality => functionality.Name).ToList();
-
-            GroupButtons.Children.Add(SidebarButton(group.Key, () => ShowGroup(group.Key, names, views)));
+            var button = new Button { Content = functionality.Name };
+            button.Click += (_, _) => ShowFunctionality(view);
+            MenuButtons.Children.Add(button);
         }
 
         _logger.LogInformation("Ready");
@@ -108,42 +106,7 @@ public partial class MainWindow
 
     #region Sidebar navigation
 
-    private void FunctionalitiesButton_Click(object sender, RoutedEventArgs e)
-    {
-        MainMenuCard.FadeOut();
-        GroupsCard.SlideIn(fromX: 14);
-    }
-
-    private void BackToMenuButton_Click(object sender, RoutedEventArgs e)
-    {
-        GroupsCard.FadeOut();
-        MainMenuCard.SlideIn(fromX: -14);
-    }
-
-    private void BackToGroupsButton_Click(object sender, RoutedEventArgs e)
-    {
-        FunctionalitiesCard.FadeOut();
-        GroupsCard.SlideIn(fromX: -14);
-    }
-
-    private void ShowGroup(
-        string group,
-        List<string> names,
-        List<IFunctionalityView> views)
-    {
-        GroupNameTextBlock.Text = group.ToUpperInvariant();
-        FunctionalityButtons.Children.Clear();
-
-        foreach (var (name, view) in names.Zip(views))
-        {
-            FunctionalityButtons.Children.Add(SidebarButton(name, () => ShowFunctionality((UIElement)view)));
-        }
-
-        GroupsCard.FadeOut();
-        FunctionalitiesCard.SlideIn(fromX: 14);
-    }
-
-    private IFunctionalityView Register(IFunctionalityView view)
+    private void Register(IFunctionalityView view)
     {
         _views.Add(view);
 
@@ -156,17 +119,6 @@ public partial class MainWindow
                 other.SetRunEnabled(!running);
             }
         };
-
-        return view;
-    }
-
-    private static Button SidebarButton(string content, Action onClick)
-    {
-        var button = new Button { Content = content };
-
-        button.Click += (_, _) => onClick();
-
-        return button;
     }
 
     private void ShowFunctionality(UIElement view)

@@ -13,14 +13,13 @@ internal static class ViewTransitions
 
     extension(UIElement element)
     {
-        public void SlideIn(double fromX = 0, double fromY = 0)
+        public void SlideIn(double fromY)
         {
-            var transform = new TranslateTransform(fromX, fromY);
+            var transform = new TranslateTransform(0, fromY);
             element.RenderTransform = transform;
             element.Visibility = Visibility.Visible;
 
             element.BeginAnimation(UIElement.OpacityProperty, Animate(0, 1, EnterDuration));
-            transform.BeginAnimation(TranslateTransform.XProperty, Animate(fromX, 0, EnterDuration));
             transform.BeginAnimation(TranslateTransform.YProperty, Animate(fromY, 0, EnterDuration));
         }
 

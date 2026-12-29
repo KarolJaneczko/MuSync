@@ -13,7 +13,6 @@ public sealed class TidalDiscographySyncService(
     IOptions<TidalSettings> tidalSettings,
     ILoggerFactory loggerFactory) : IDiscographyFunctionality
 {
-    public string Group => FunctionalityGroups.Syncing;
     public string Name => "Sync discography";
 
     public async Task<string> RunAsync(CancellationToken cancellationToken)

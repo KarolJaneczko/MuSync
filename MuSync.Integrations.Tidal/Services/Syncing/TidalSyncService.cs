@@ -16,8 +16,7 @@ public sealed class TidalSyncService(
     TidalAuthService auth,
     ILogger<TidalSyncService> logger) : IFunctionality
 {
-    public string Group => FunctionalityGroups.Syncing;
-    public string Name => "Synchronization";
+    public string Name => "Syncing";
 
     // Discography goes last: it reads what the artists and collection syncs have just saved.
     public IReadOnlyList<FunctionalityOption> Options { get; } =

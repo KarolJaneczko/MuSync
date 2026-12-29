@@ -1,6 +1,6 @@
 # MuSync: developer guide
 
-WPF desktop app with one functionality, **Synchronization**: a run does the selected syncs one after another.
+WPF desktop app with one functionality, **Syncing**: a run does the selected syncs one after another.
 **Artists** mirrors the artists the user follows into the SQLite database, **Collection** moves the releases saved in the
 Tidal collection there (once they are in the database, they are removed from Tidal), **Playlists** backs up Tidal
 playlists, with a history of what changed between runs, and **Discography** flags the followed artists that have
@@ -77,20 +77,20 @@ view opens the database: the Discography board's query and its check-in sit behi
 
 ## Functionalities
 
-A functionality implements `IFunctionality` (`Group` + `Name` + `RunAsync`) and is registered in the
-container. `MainWindow` groups the registrations and builds the sidebar from them — Functionalities → the
-group (`Syncing`) → the functionalities in it, sorted by `Name` — plus a `FunctionalityView` per functionality.
+A functionality implements `IFunctionality` (`Name` + `RunAsync`) and is registered in the container. `MainWindow` builds
+the sidebar from the registrations, in their order: one button right under MENU and one `FunctionalityView` per
+functionality.
 For an `IDiscographyFunctionality` it also hosts a `DiscographyBoardView` between the header and the log
 box: the board takes the height and the log box 120 px, and a view without a board gives it all to the log box.
-Adding one needs no XAML and no window change; a new group needs a constant in `FunctionalityGroups`.
+Adding one needs no XAML and no window change.
 
 A functionality's `Options` (none by default) are the check boxes under its name, each a `FunctionalityOption`: a name,
 the work it stands for, which returns the summary to log, and whether it is selected. They are disabled during a run, and
-a change lasts until the app closes. **Synchronization** has one per sync, listed in the order they run in: Artists,
+a change lasts until the app closes. **Syncing** has one per sync, listed in the order they run in: Artists,
 Collection, Playlists, Discography. All are selected except Discography, which takes about ten minutes.
 
 No registered functionality implements `IDiscographyFunctionality` at the moment: `TidalDiscographySyncService` does,
-but it is registered only as a part of **Synchronization**. The board, the check-in and the re-check of one artist stay
+but it is registered only as a part of **Syncing**. The board, the check-in and the re-check of one artist stay
 in the code for a functionality of their own; until then the log says how many artists have something new, not which.
 
 Each view owns its log box: it subscribes to `AppLoggerProvider.MessageLogged` only while its own run is in
@@ -156,7 +156,7 @@ A synchronization reports what it added and what it removed, not what it "update
 move constantly (13 of 14 artists changed within three days), so an update counter is nonzero on every run
 and says nothing.
 
-Flow of **Synchronization**: `FunctionalityView` → `TidalSyncService` → the selected syncs, always in the order
+Flow of **Syncing**: `FunctionalityView` → `TidalSyncService` → the selected syncs, always in the order
 Artists, Collection, Playlists, Discography. Discography is last because it reads what Artists and Collection have saved.
 
 Flow of **Playlists**: `TidalPlaylistsSyncService` →
@@ -234,9 +234,9 @@ What `LogService` keeps:
 
 - **Warnings and errors, under the session of the run in progress.** `FunctionalityRunner` opens a `Music_Sessions` row
   when a run starts and closes it after the run's last log line, the error that ended the run included; each
-  warning or error becomes a `Tidal_Sessions` row carrying the functionality's name. That is `Synchronization` for all
-  four syncs, told apart by the prefix of `Message`; older rows carry the names the syncs had as separate
-  functionalities (`Sync playlists`, `Sync collection`, `Sync discography`). A session whose
+  warning or error becomes a `Tidal_Sessions` row carrying the functionality's name. That is `Syncing` for all
+  four syncs, told apart by the prefix of `Message`; older rows carry its previous name (`Synchronization`) or the names
+  the syncs had as separate functionalities (`Sync playlists`, `Sync collection`, `Sync discography`). A session whose
   `FinishedAt` is `NULL` did not end cleanly: the app died in it, was closed while its run was still going after
   the shutdown timeout, or closing it failed (the box says so).
 - **Criticals** (`LogLevel.Critical`) in `App_Criticals`, with or without a session, and not copied into
@@ -785,8 +785,8 @@ What else works well here:
   `Button` instead, so its label stays black on the black fill. Give the button string content; `RowActionButtonStyle`
   wraps and centres it through a `ContentTemplate`, whose `TextBlock` does inherit from the `Border`.
 - **The one `SnapsToDevicePixels` is on `AppWindowStyle`, and it is not dead weight.** It inherits to everything in the
-  window. Without it, at 125% DPI, the pressed button's 1 px border and the sidebar rules blur during the slide, though
-  `UseLayoutRounding` stays on.
+  window. Without it, at 125% DPI, the pressed button's 1 px border blurs while it moves, though `UseLayoutRounding`
+  stays on.
 - **A window moved from 125% to a 100% monitor keeps faint grey on its 1 px `Border` strokes** (#202020 and #404040
   instead of black), and a resize does not clear it. A plain `Border` in an empty window does the same; a window
   created on the 100% monitor, and the move back to 125%, are pure. It is WPF's layout rounding after a per-monitor DPI

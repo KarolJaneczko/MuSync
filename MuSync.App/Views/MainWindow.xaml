@@ -32,76 +32,17 @@
                                Style="{StaticResource MastheadTextStyle}" />
                 </Border>
 
-                <Grid Grid.Row="1" Margin="14">
-                    <Grid.Resources>
+                <StackPanel Grid.Row="1" Margin="14">
+                    <StackPanel.Resources>
                         <Style TargetType="Button" BasedOn="{StaticResource SidebarButtonStyle}" />
-                    </Grid.Resources>
+                    </StackPanel.Resources>
 
-                    <StackPanel x:Name="MainMenuCard">
-                        <TextBlock Text="MENU"
-                                   Style="{StaticResource KickerTextStyle}" />
-                        <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,4,0,12" />
+                    <TextBlock Text="MENU"
+                               Style="{StaticResource KickerTextStyle}" />
+                    <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,4,0,12" />
 
-                        <Button x:Name="FunctionalitiesButton"
-                                Content="Functionalities"
-                                Style="{StaticResource SidebarButtonStyle}"
-                                Click="FunctionalitiesButton_Click" />
-                    </StackPanel>
-
-                    <Grid x:Name="GroupsCard" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0">
-                            <TextBlock Text="FUNCTIONALITIES"
-                                       Style="{StaticResource KickerTextStyle}" />
-                            <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,4,0,12" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" x:Name="GroupButtons" />
-
-                        <StackPanel Grid.Row="2">
-                            <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,0,0,12" />
-
-                            <Button x:Name="BackToMenuButton"
-                                    Content="&#171; Back"
-                                    AutomationProperties.Name="Back to menu"
-                                    Style="{StaticResource SidebarButtonStyle}"
-                                    Margin="0"
-                                    Click="BackToMenuButton_Click" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Grid x:Name="FunctionalitiesCard" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0">
-                            <TextBlock x:Name="GroupNameTextBlock"
-                                       Style="{StaticResource KickerTextStyle}" />
-                            <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,4,0,12" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" x:Name="FunctionalityButtons" />
-
-                        <StackPanel Grid.Row="2">
-                            <Border Style="{StaticResource RuleHairlineStyle}" Margin="0,0,0,12" />
-
-                            <Button x:Name="BackToGroupsButton"
-                                    Content="&#171; Back"
-                                    AutomationProperties.Name="Back to groups"
-                                    Style="{StaticResource SidebarButtonStyle}"
-                                    Margin="0"
-                                    Click="BackToGroupsButton_Click" />
-                        </StackPanel>
-                    </Grid>
-                </Grid>
+                    <StackPanel x:Name="MenuButtons" />
+                </StackPanel>
             </Grid>
         </Border>
 
