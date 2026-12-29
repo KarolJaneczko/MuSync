@@ -10,7 +10,6 @@ public static class TidalConstants
     public static class ApiPaths
     {
         public const string Albums = "/albums";
-        public const string ArtistAlbumsFormat = "/artists/{0}/relationships/albums";
         public const string CollectionAlbums = "/userCollectionAlbums/me/relationships/items";
         public const string CollectionArtists = "/userCollectionArtists/me/relationships/items";
         public const string CollectionPlaylists = "/userCollectionPlaylists/me/relationships/items";

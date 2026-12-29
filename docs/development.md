@@ -4,8 +4,8 @@ WPF desktop app with one functionality, **Syncing**: a run does the selected syn
 **Artists** mirrors the artists the user follows into the SQLite database, **Collection** moves the releases saved in the
 Tidal collection there (once they are in the database, they are removed from Tidal), **Playlists** backs up Tidal
 playlists, with a history of what changed between runs, and rebuilds `MuSync-All`, the one playlist on Tidal with the
-songs of all of them, and **Discography** flags every followed artist, marked as checked or not, that has releases
-missing from the database.
+songs of all of them, and **Discography** compares every followed artist, marked as checked or not, with Tidal and lists
+the releases missing from the database.
 
 Single-user tool, no CI. `MuSync.Tests` holds the unit tests (xUnit); the rest of the verification happens through
 throwaway harnesses (see **Verifying changes**). This file is the authority on the code and the data.
@@ -74,30 +74,23 @@ and the integration registers its own settings in `AddTidalIntegration()`.
 
 References run `App` → `Integrations.Tidal` → `Core` → `Shared`, and `App` → `Core` directly, for the DI call, the
 `DatabaseService` warm-up in `App.OnStartup` and the `LogService` that the views and the runner take themselves. No
-view opens the database: the Discography board's query and its check-in sit behind `IDiscographyFunctionality`.
+view opens the database.
 
 ## Functionalities
 
 A functionality implements `IFunctionality` (`Name` + `RunAsync`) and is registered in the container. `MainWindow` builds
 the sidebar from the registrations, in their order: one button right under MENU and one `FunctionalityView` per
-functionality.
-For an `IDiscographyFunctionality` it also hosts a `DiscographyBoardView` between the header and the log
-box: the board takes the height and the log box 120 px, and a view without a board gives it all to the log box.
-Adding one needs no XAML and no window change.
+functionality. Adding one needs no XAML and no window change.
 
 A functionality's `Options` (none by default) are the check boxes under its name, each a `FunctionalityOption`: a name,
 the work it stands for, which returns the summary to log, and whether it is selected. They are disabled during a run, and
 a change lasts until the app closes. **Syncing** has one per sync, listed in the order they run in: Artists,
 Collection, Playlists, Discography. All are selected except Discography, which takes about ten minutes.
 
-No registered functionality implements `IDiscographyFunctionality` at the moment: `TidalDiscographySyncService` does,
-but it is registered only as a part of **Syncing**. The board, the check-in and the re-check of one artist stay
-in the code for a functionality of their own; until then the log says how many artists have something new, not which.
-
 Each view owns its log box: it subscribes to `AppLoggerProvider.MessageLogged` only while its own run is in
 flight, so one functionality's output never lands in another's box. They do share one session at a time in the
 database (see **Logging**), so a running view disables the other views' Run buttons — and `FunctionalityRunner`
-turns away any run, a double-click on a board row included, while its own Run button is disabled. The window's
+turns away any run while its own Run button is disabled. The window's
 taskbar button shows the indeterminate progress state for as long as a run is in flight (`MainWindow.Register`, off
 the same `RunningChanged`); there is deliberately no elapsed-time timer, status line or warning counter.
 
@@ -109,9 +102,7 @@ the next line. The cost: a reader who scrolled up and left does not see the run'
 `Error`) come into view. Scrolling back down follows again, and the next run starts at the end.
 
 The view that owns a run shows a Cancel button beside its Run button, for as long as that run is in flight and in no
-other view. It calls `FunctionalityRunner.Cancel()`, which does not go through `RunExclusiveAsync`: that gate turns a
-call away while Run is disabled, so a double-click on a board row would otherwise cancel the run it was turned away
-from. Run does not turn into Cancel either, because its `IsEnabled` is the lock between views. Closing the window
+other view. Run does not turn into Cancel, because its `IsEnabled` is the lock between views. Closing the window
 cancels the same way. A cancel ends the whole run: what the earlier syncs saved stays, the later ones do not start.
 Nothing rolls a cancelled run back, so it can leave:
 
@@ -181,13 +172,8 @@ return with its details, so a release that was not stored is never removed.
 
 Flow of **Discography**: `TidalDiscographySyncService` → `TidalDiscographyWriter`
 (tracks every `Tidal_Artists` row, hands over all of them and the `TidalId`s saved in `Tidal_Releases`)
-→ `TidalDiscographyReader` (Tidal's side: the releases of each artist) → `TidalDiscographyWriter`
-again, which stores `IsUpdated` and returns the names of the flagged artists for the log.
-The board (`DiscographyBoardView`: `GetBoardAsync` returns the artists to check,
-up to date and updated, each list ordered by name, case ignored, in the current culture) and *Check-in discography*
-(`MarkCheckedAsync`) are on `IDiscographyFunctionality` too and end in the same writer, so the board holds no
-`DatabaseService` or EF Core of its own. A double-click on an *Updated* row is raised as `RecheckRequested` and
-the `FunctionalityView` runs it through its runner (`RecheckArtistAsync`), so it is a run of its own.
+→ `TidalDiscographyReader` (Tidal's side: the releases of each artist, reduced to the ones the database misses) →
+`TidalDiscographyWriter` again, which stores `IsUpdated`.
 
 No flow mentions signing in: every request gets its token from `TidalAuthHandler` — see **HTTP pipeline**.
 `TidalSyncService` still calls `TidalAuthService.AuthorizeAsync` itself before every sync and discards the token it
@@ -217,8 +203,8 @@ requests are not strings and are skipped.
 counts progress, so the box stays empty until the first sync is done; that the run is alive shows on the taskbar button.
 Warnings (a playlist that could not be read, a release without details) still come as they happen. The summary of
 Playlists goes on, one line each, with what differs from the previous run: the new playlists, those that lost or gained
-songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, how many Tidal refused,
-and what differs from its last recorded build, or `unchanged`.
+songs, and the deleted ones. It always ends with the combined playlist: how many songs it holds, what differs from its
+last recorded build, or `unchanged`, and the songs Tidal refused (`!`), in every run as long as a playlist holds them.
 
 ```
 [Playlists] 58 listed, 1 new, 1 modified, 1 deleted; songs: 4 added, 1 removed (synchronization 120)
@@ -235,13 +221,35 @@ and what differs from its last recorded build, or `unchanged`.
     + Artist - Another one
     + Artist - The first song of Chill
     + Artist - The second song of Chill
+    ! Artist - A song the catalogue dropped
+    ! (unknown artist) - A song dropped before its first backup
+    ! Artist - A third one
+    ! Artist - A fourth one
 ```
 
 `modified` counts the stored playlists whose songs, order, name, description or access type changed. Only the songs get
 lines of their own. The message itself is not stored; the history in the database holds all of it (see **Database**).
 
-The summary of Discography goes on with the artists it flagged, one line each, ordered by name. Their missing releases
-are not listed.
+`(unknown artist)` is a song without artists in the database: Tidal names none for a song its catalogue has dropped, so
+one that was dropped before its first backup never had any (see [tidal-api.md](tidal-api.md)).
+
+The summary of Discography goes on with the result of every artist, ordered by name: `OK` when the database misses
+nothing, else the number of missing releases and the ten newest of them, with a last line when there are more:
+
+```
+[Discography] 111 of 111 artists compared with Tidal, 48 with releases not checked yet
+  First artist: OK
+  Second artist: 2 not checked yet
+    2026-11-14  SINGLE  A new single
+    2024-02-09  EP      An older EP
+  Third artist: 37 not checked yet
+    2026-12-04  ALBUM   The newest of them
+    (nine more)
+    ... more than 10, 27 not listed
+```
+
+Releases of one title count once, with the newest date. An artist Tidal no longer lists as followed is not compared: a
+warning names it, it has no line of its own, and its `IsUpdated` stays as it was.
 
 What `LogService` keeps:
 
@@ -282,11 +290,10 @@ the synchronous twin of `OpenAsync`, exists for this: a log call cannot await.
 
 Deliberate gaps, and what they cost:
 
-- Warnings and errors logged while no session is open are not kept; they reach the debug output only. That is a
-  board failing between runs, the shutdown, and what the board refresh after a Discography run logs, because
-  the session is closed before `afterward` runs.
-- The reverse: a session is a time window, so a warning or error from anywhere in the app logged during a run —
-  another view's board action included — is saved under that run and its functionality.
+- Warnings and errors logged while no session is open are not kept; they reach the debug output only. That is the
+  shutdown, and a run whose session could not be opened.
+- The reverse: a session is a time window, so a warning or error from anywhere in the app logged during a run is saved
+  under that run and its functionality.
 - `Music_Sessions` carries no functionality, by design: a run that logged nothing, or died, is a row of timestamps that
   cannot say what it was. Only `Tidal_Sessions` names the functionality, on each entry.
 - Every entry of a session goes to `Tidal_Sessions`, whatever the functionality, because every functionality is
@@ -295,15 +302,14 @@ Deliberate gaps, and what they cost:
 - Saves are synchronous, on the thread that logged them — about 2–3 ms each when idle (400 from eight threads
   took 0.7–2.3 s, more under load); warnings are few, a burst of hundreds slows the run by that much apiece.
   Opening the session runs on a pool thread (`FunctionalityRunner` wraps `BeginSessionAsync` in `Task.Run`), so the
-  Run click returns at once whatever the open costs; closing it when the run ends, and the board refresh after a
-  Discography run, still run on the UI thread. Opening or closing a session takes 2–6 ms once EF Core is warm, and
+  Run click returns at once whatever the open costs; closing it when the run ends still runs on the UI thread.
+  Opening or closing a session takes 2–6 ms once EF Core is warm, and
   `DatabaseService.WarmUpAsync` makes it so in the background (`App.OnStartup`, once the
   window is idle: a private in-memory database, so it never touches `MainDataDirectory` or the file and logs
   nothing; about 0.7–0.8 s of pool-thread CPU; a failure only reaches the debug output). A click a second or more
   after launch then opens in about 45 ms and closes in about 55 ms (the first touch of the real file, which the
   warm-up cannot cover), against 0.6 s and 0.15 s cold; a click while the warm-up still runs does the cold work
-  itself, in parallel. The warm-up runs the session path only, so the board query the Discography view makes when
-  it is first shown still costs about 45 ms. Measured in a console harness (Release) and, for the whole fail-fast
+  itself, in parallel. Measured in a console harness (Release) and, for the whole fail-fast
   Sync collection run, in the real exe through UI Automation: from the click to the error line 0.57–0.68 s cold and
   0.18–0.23 s warmed, with the longest stall of the window (UI Automation's own calls included) 0.10–0.12 s cold
   and 0.10–0.14 s warmed, against 0.49–0.58 s and 0.17–0.20 s while the open was still on the UI thread; the
@@ -313,8 +319,7 @@ Deliberate gaps, and what they cost:
   click waits on its pool thread: with the file locked the click handler returned in 0 ms and the window's longest
   stall was 48 ms (in-process, against 10.1 s with the open on the UI thread), while the run itself starts only
   once the wait is over, without a session. The session close and a crash still wait on the thread they run on:
-  the window freezes at the end of a run, and a crash waits that long to leave its row. The board refresh does
-  not wait, because the file is in WAL mode and a read is not blocked by another connection's write. The data writers
+  the window freezes at the end of a run, and a crash waits that long to leave its row. The data writers
   wait the same way. The wait is per blocked write, not per run: every logged warning and the session close wait
   it again. The constant is never 0, which waits without limit.
 - A crash leaves no row when it comes before `OnStartup` has registered the handler (`App.InitializeComponent`,
@@ -326,8 +331,8 @@ Deliberate gaps, and what they cost:
   nothing is logged because there is no logger yet. The Windows Application event log keeps its own entry for an
   unhandled exception (.NET Runtime 1026, seen for each of the three injected ones).
 - Cancel and closing the window both cancel the run in flight, and `FunctionalityRunner` logs that as the information
-  line `Canceled`, which is not stored. Closing the window then waits for the whole run — the session close and the board
-  refresh included, and a run whose session is still being opened — for `ShutdownTimeout` (5 s) and logs
+  line `Canceled`, which is not stored. Closing the window then waits for the whole run — the session close included, and
+  a run whose session is still being opened — for `ShutdownTimeout` (5 s) and logs
   `Tasks shut down correctly`; a run still going after that is given up on (`Error while closing the window`) and
   its session keeps `FinishedAt` `NULL`. A request that exceeds `HttpClient.Timeout` (60 s, the retry waits included)
   also surfaces as `TaskCanceledException`, but the run's own token is not cancelled then, so it is an `Error`
@@ -520,11 +525,11 @@ backup below).
 
 `Music_Discographies` / `Tidal_Discographies` track, per followed artist, whether the user has gone through the
 artist's whole discography. The general row only points at the `MusicArtist`; the Tidal row adds `IsChecked` (set by
-hand with *Check-in discography*) and `IsUpdated` (`null` until the first check, then whether the artist has a
+hand in a view the app no longer has; nothing sets it until a view of the catalogue does) and `IsUpdated` (`null` until
+the first check, then whether the artist has a
 release — album, EP or single, no recognized compilation, streamable in `CountryCode` — that is missing from
 the collection saved in the database). The Discography sync creates the missing rows for every
-`Tidal_Artists` row and checks every artist, whatever the two flags say, without touching `IsChecked`;
-double-clicking an *Updated* row re-checks that one artist.
+`Tidal_Artists` row and checks every artist, whatever the two flags say, without touching `IsChecked`.
 
 "Saved" means a `Tidal_Releases` row, not an entry in Tidal's collection: the Collection sync
 empties Tidal's collection after the import, so only the database still knows what the user has. The price
@@ -628,8 +633,8 @@ Deliberate gaps of the playlist backup, and what they cost:
   Every run builds the playlist by design, so skipping the rebuild is no way out; taking the stored songs of a playlist
   that could not be read would be one, and is an open decision.
 - **`CombinedSkipped` compares songs, not reasons**, and the rows of the latest `Combined` are the baseline of the next
-  comparison, so deleting them by hand makes the next build look changed once. A song the catalogue dropped is visible
-  only through these rows; the log gives the number of refused songs, not their titles.
+  comparison, so deleting them by hand makes the next build look changed once. In the database a song the catalogue
+  dropped is visible only through these rows; the log of every run names it.
 - **A playlist that left Tidal keeps its songs** and gets one `PlaylistDeleted`, no `SongDeleted` per song: every reader of
   "what is on Tidal now" filters `DeletedAt IS NULL`. **An ignored playlist is frozen, silently**: not refreshed, not
   deleted, no row; un-ignoring it catches up in one run, attributed to that run.
@@ -752,9 +757,9 @@ combined build Tidal refused as a whole recording nothing. Two deliberate breaka
 the early return of a refused build removed) each failed their test. `SynchronizationTests` covers the run as a whole: the
 selected syncs in their order and under their prefix, an error that does not stop the next one, a cancel that stops all
 of them, one message per sync, the Tidal collection being emptied only after it was saved (a trigger makes SQLite refuse
-the save), the combined playlist being rebuilt in every run with its size and difference in the log, and the discography
-sync covering every artist, checked or not, and naming the ones it flagged. Add a test class per subject; every word of a
-test name starts with a capital letter.
+the save), the combined playlist being rebuilt in every run with its size, its difference and the refused songs in the
+log, and the discography sync covering every artist, checked or not, and listing at most the ten newest releases each of
+them misses. Add a test class per subject; every word of a test name starts with a capital letter.
 
 What else works well here:
 
@@ -797,8 +802,8 @@ What else works well here:
   per-instance `SolidColorBrush`es inside the `ControlTemplate` precisely so the storyboards can run.
 - **An element set as a button's `Content` misses the hover inversion.** The storyboards animate
   `TextElement.Foreground` on the template's `Border`, and a `TextBlock` supplied as `Content` inherits from the
-  `Button` instead, so its label stays black on the black fill. Give the button string content; `RowActionButtonStyle`
-  wraps and centres it through a `ContentTemplate`, whose `TextBlock` does inherit from the `Border`.
+  `Button` instead, so its label stays black on the black fill. Give the button string content; to wrap or centre it,
+  use a `ContentTemplate`, whose `TextBlock` does inherit from the `Border`.
 - **The one `SnapsToDevicePixels` is on `AppWindowStyle`, and it is not dead weight.** It inherits to everything in the
   window. Without it, at 125% DPI, the pressed button's 1 px border blurs while it moves, though `UseLayoutRounding`
   stays on.

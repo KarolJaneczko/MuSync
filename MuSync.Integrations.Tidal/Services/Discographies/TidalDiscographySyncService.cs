@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 using MuSync.Core.Services;
 using MuSync.Integrations.Tidal.Clients;
 using MuSync.Integrations.Tidal.Configuration;
-using MuSync.Shared.Functionalities;
+using MuSync.Integrations.Tidal.Models.Music;
 
 namespace MuSync.Integrations.Tidal.Services.Discographies;
 
@@ -11,80 +11,56 @@ public sealed class TidalDiscographySyncService(
     TidalApiClientFactory clientFactory,
     DatabaseService databaseService,
     IOptions<TidalSettings> tidalSettings,
-    ILoggerFactory loggerFactory) : IDiscographyFunctionality
+    ILoggerFactory loggerFactory)
 {
-    public string Name => "Sync discography";
+    private const int ListedReleases = 10;
 
     public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
-        var writer = CreateWriter();
+        var writer = new TidalDiscographyWriter(databaseService);
 
         var artists = await writer
             .EnsureTrackedAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var reader = await CreateReaderAsync(writer, cancellationToken).ConfigureAwait(false);
+        var reader = new TidalDiscographyReader(
+            clientFactory.Create(),
+            tidalSettings.Value.CountryCode,
+            await writer.GetCollectionReleaseIdsAsync(cancellationToken).ConfigureAwait(false),
+            loggerFactory.CreateLogger<TidalDiscographyReader>());
 
         var results = await reader
             .ReadAsync(artists, cancellationToken)
             .ConfigureAwait(false);
 
-        var flagged = await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
+        await writer.ApplyResultsAsync(results, cancellationToken).ConfigureAwait(false);
 
-        var counts = $"all {results.Count} artists compared with Tidal, {flagged.Count} with releases not checked yet";
+        var counts = $"{results.Count} of {artists.Count} artists compared with Tidal, "
+                     + $"{results.Count(result => result.Missing.Count > 0)} with releases not checked yet";
 
-        return string.Join(Environment.NewLine, [counts, .. flagged.Select(artist => $"  {artist}")]);
+        return string.Join(
+            Environment.NewLine,
+            [counts, .. results.OrderBy(result => result.Artist, StringComparer.CurrentCultureIgnoreCase).SelectMany(Describe)]);
     }
 
-    Task IFunctionality.RunAsync(CancellationToken cancellationToken) => RunAsync(cancellationToken);
-
-    public Task<DiscographyBoard> GetBoardAsync(CancellationToken cancellationToken) =>
-        CreateWriter().GetBoardAsync(cancellationToken);
-
-    public Task MarkCheckedAsync(int tidalDiscographyId, CancellationToken cancellationToken) =>
-        CreateWriter().MarkCheckedAsync(tidalDiscographyId, cancellationToken);
-
-    public async Task RecheckArtistAsync(int tidalDiscographyId, CancellationToken cancellationToken)
+    private static List<string> Describe(TidalDiscographyResult result)
     {
-        var writer = CreateWriter();
-        var logger = loggerFactory.CreateLogger<TidalDiscographySyncService>();
-
-        var artistTidalId = await writer
-            .GetArtistTidalIdAsync(tidalDiscographyId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (artistTidalId is null)
+        if (result.Missing.Count == 0)
         {
-            logger.LogWarning("Discography: no tracked artist behind id {TidalDiscographyId}", tidalDiscographyId);
-            return;
+            return [$"  {result.Artist}: OK"];
         }
 
-        var reader = await CreateReaderAsync(writer, cancellationToken).ConfigureAwait(false);
+        List<string> lines =
+        [
+            $"  {result.Artist}: {result.Missing.Count} not checked yet",
+            .. result.Missing.Take(ListedReleases).Select(release => $"    {release}"),
+        ];
 
-        var missing = await reader
-            .GetMissingReleasesAsync(artistTidalId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (missing.Count == 0)
+        if (result.Missing.Count > ListedReleases)
         {
-            logger.LogInformation("Discography: this artist is caught up - nothing missing");
-        }
-        else
-        {
-            var missingReleases = string.Join(", ", missing.Select(release => release.ToString()));
-            logger.LogInformation("Discography: still missing {MissingCount} release(s): {MissingReleases}", missing.Count, missingReleases);
+            lines.Add($"    ... more than {ListedReleases}, {result.Missing.Count - ListedReleases} not listed");
         }
 
-        await writer
-            .ApplyResultsAsync([(tidalDiscographyId, missing.Count > 0)], cancellationToken)
-            .ConfigureAwait(false);
+        return lines;
     }
-
-    private TidalDiscographyWriter CreateWriter() => new(databaseService);
-
-    private async Task<TidalDiscographyReader> CreateReaderAsync(TidalDiscographyWriter writer, CancellationToken cancellationToken) => new(
-        clientFactory.Create(),
-        tidalSettings.Value.CountryCode,
-        await writer.GetCollectionReleaseIdsAsync(cancellationToken).ConfigureAwait(false),
-        loggerFactory.CreateLogger<TidalDiscographyReader>());
 }

@@ -8,12 +8,9 @@ namespace MuSync.Views.Functionalities;
 
 public partial class FunctionalityView : IFunctionalityView
 {
-    private const double LogHeightWithBoard = 120;
-
     private readonly IFunctionality _functionality;
     private readonly ILogger _logger;
     private readonly FunctionalityRunner _runner;
-    private readonly Func<Task>? _refreshBoard;
 
     public FunctionalityView(
         IFunctionality functionality,
@@ -32,18 +29,6 @@ public partial class FunctionalityView : IFunctionalityView
         _runner = new FunctionalityRunner(functionality.Name, RunButton, LogTextBox, logger, logService, appLoggerProvider);
         _runner.RunningChanged += running => CancelButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         _runner.RunningChanged += running => OptionsItemsControl.IsEnabled = !running;
-
-        if (functionality is not IDiscographyFunctionality discography)
-        {
-            return;
-        }
-
-        var board = new DiscographyBoardView(discography, logger);
-        board.RecheckRequested += id => RecheckFromBoard(discography, board, id);
-
-        _refreshBoard = board.RefreshAsync;
-
-        ShowBoard(board);
     }
 
     #region View operations
@@ -64,7 +49,7 @@ public partial class FunctionalityView : IFunctionalityView
     {
         try
         {
-            await _runner.RunExclusiveAsync(_functionality.RunAsync, _refreshBoard);
+            await _runner.RunExclusiveAsync(_functionality.RunAsync);
         }
         catch (Exception ex)
         {
@@ -82,26 +67,5 @@ public partial class FunctionalityView : IFunctionalityView
         {
             _logger.LogError(ex, "Error while canceling the run");
         }
-    }
-
-    private async void RecheckFromBoard(IDiscographyFunctionality discography, DiscographyBoardView board, int tidalDiscographyId)
-    {
-        try
-        {
-            await _runner.RunExclusiveAsync(ct => discography.RecheckArtistAsync(tidalDiscographyId, ct), board.RefreshAsync);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error rechecking the artist from board");
-        }
-    }
-
-    private void ShowBoard(DiscographyBoardView board)
-    {
-        BoardHost.Content = board;
-
-        BoardRow.Height = new GridLength(1, GridUnitType.Star);
-        BoardRule.Visibility = Visibility.Visible;
-        LogRow.Height = new GridLength(LogHeightWithBoard);
     }
 }

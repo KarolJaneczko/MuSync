@@ -11,9 +11,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition x:Name="BoardRow" Height="0" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition x:Name="LogRow" Height="*" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
@@ -64,11 +62,7 @@
             <Border Style="{StaticResource RuleStyle}" Margin="0,12,0,12" />
         </StackPanel>
 
-        <ContentControl Grid.Row="2" x:Name="BoardHost" Focusable="False" />
-
-        <Border Grid.Row="3" x:Name="BoardRule" Style="{StaticResource RuleStyle}" Margin="0,12,0,12" Visibility="Collapsed" />
-
-        <TextBox Grid.Row="4"
+        <TextBox Grid.Row="2"
                  x:Name="LogTextBox"
                  Style="{StaticResource ConsoleTextBoxStyle}" />
     </Grid>

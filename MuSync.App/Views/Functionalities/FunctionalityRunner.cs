@@ -36,17 +36,17 @@ public sealed class FunctionalityRunner(
         }
     }
 
-    public Task RunExclusiveAsync(Func<CancellationToken, Task> action, Func<Task>? afterward = null)
+    public Task RunExclusiveAsync(Func<CancellationToken, Task> action)
     {
         if (_cancellationTokenSource is not null || !runButton.IsEnabled)
         {
             return Task.CompletedTask;
         }
 
-        return _run = RunCoreAsync(action, afterward);
+        return _run = RunCoreAsync(action);
     }
 
-    private async Task RunCoreAsync(Func<CancellationToken, Task> action, Func<Task>? afterward)
+    private async Task RunCoreAsync(Func<CancellationToken, Task> action)
     {
         IAsyncDisposable? session = null;
 
@@ -86,11 +86,6 @@ public sealed class FunctionalityRunner(
             RunningChanged?.Invoke(false);
             _cancellationTokenSource?.Dispose();
             _cancellationTokenSource = null;
-
-            if (afterward is not null)
-            {
-                await afterward();
-            }
         }
     }
 

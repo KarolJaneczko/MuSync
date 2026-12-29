@@ -173,9 +173,10 @@ public sealed class TidalPlaylistsWriter(
             .. changes.Removed.Select(song => $"    - {Describe(song)}"),
             .. changes.Added.Select(song => $"    + {Describe(song)}"),
         ];
-
-        static string Describe(MusicSong song) => song.Artists.Length > 0 ? $"{song.Artists} - {song.Title}" : song.Title;
     }
+
+    // Tidal names no artists for a song its catalogue has dropped, so one dropped before its first backup has none stored.
+    private static string Describe(MusicSong song) => $"{(song.Artists.Length > 0 ? song.Artists : "(unknown artist)")} - {song.Title}";
 
     private static int RecordChanges(
         MuSyncDbContext database,
@@ -252,7 +253,10 @@ public sealed class TidalPlaylistsWriter(
     /// <remarks>
     /// Meant to be called with <see cref="CancellationToken.None"/>: it records what already happened on Tidal.
     /// </remarks>
-    /// <returns>The lines for the log: how many songs the playlist holds, then the ones it lost and gained since the last build.</returns>
+    /// <returns>
+    /// The lines for the log: how many songs the playlist holds, then the ones it lost and gained since the last build and
+    /// the ones Tidal refused.
+    /// </returns>
     public async Task<string> WriteCombinedAsync(
         int synchronizationId,
         TidalCombinedPlaylistResult result,
@@ -326,6 +330,7 @@ public sealed class TidalPlaylistsWriter(
         if (skipped.Count > 0)
         {
             lines[0] += $", {skipped.Count} refused by Tidal";
+            lines.AddRange(skipped.Select(item => $"    ! {Describe(item.Song.Song)}"));
         }
 
         var summary = string.Join(Environment.NewLine, lines);
